@@ -8,6 +8,7 @@ export type PageMode =
   | "predict"
   | "waiting"
   | "results"
+  | "released"
   | "closed";
 
 export function usePageMode(
@@ -25,7 +26,8 @@ export function usePageMode(
       return hasAnyActuals(movie) ? "results" : "waiting";
     }
 
+    // Any open window (e.g. box office after RT locks) keeps the inputs.
     if (availability.anyOpen) return "predict";
-    return "closed";
+    return hasAnyActuals(movie) ? "released" : "closed";
   }, [movie, loggedGuess, isInDatabase]);
 }

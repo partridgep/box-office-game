@@ -17,6 +17,7 @@ import {
 } from "../../utils/logScale";
 import LogMoneySlider, { type PlaceFieldRegistry } from "./LogMoneySlider";
 import RTScoreSlider from "./RTScoreSlider";
+import RtVerdict from "../RtVerdict/RtVerdict";
 import LifetimeGroup from "./LifetimeGroup";
 import { formatMillions } from "../../utils/formatMoney";
 import { prefersReducedMotion } from "../../utils/viewTransitions";
@@ -33,6 +34,8 @@ export type GuestLockPhase = "idle" | "name" | "receipt";
 interface PredictionControlsProps {
   movieId: string;
   availability: ReturnType<typeof getPredictionAvailability>;
+  /** Shown in place of the RT slider once its window has closed and the score is out. */
+  rottenTomatoesActual?: number | null;
   compMarkersByField?: CompMarkersByField;
   /** CompMovie.id highlighted from Historical Comps (linked brushing). */
   highlightedCompMovieId?: string | null;
@@ -179,6 +182,7 @@ export default function PredictionControls({
   compMarkersByField = emptyMarkers,
   highlightedCompMovieId = null,
   onDismissCompHighlight,
+  rottenTomatoesActual = null,
   inviterName,
   guestLockPhase,
   onGuestLockPhaseChange,
@@ -513,18 +517,27 @@ export default function PredictionControls({
 
       <div data-predict-field="rottenTomatoesScore">
         <h2 className="text-2xl font-bold uppercase tracking-wide mb-4">Critical Reception</h2>
-        <RTScoreSlider
-          id="rotten_tomatoes"
-          value={rtScore}
-          onChange={setRtScore}
-          disabled={!availability.rottenTomatoes}
-          variant="ticket"
-          compMarkers={compMarkersByField.rottenTomatoesScore}
-          highlightedCompMovieId={highlightedCompMovieId}
-          onDismissCompHighlight={onDismissCompHighlight}
-          placeField="rottenTomatoesScore"
-          placeRegistry={placeRegistry}
-        />
+        {!availability.rottenTomatoes && rottenTomatoesActual != null ? (
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-sm font-medium text-ticket-ink font-[Outfit,sans-serif]">
+              Rotten Tomatoes Score
+            </span>
+            <RtVerdict score={rottenTomatoesActual} variant="ticket" />
+          </div>
+        ) : (
+          <RTScoreSlider
+            id="rotten_tomatoes"
+            value={rtScore}
+            onChange={setRtScore}
+            disabled={!availability.rottenTomatoes}
+            variant="ticket"
+            compMarkers={compMarkersByField.rottenTomatoesScore}
+            highlightedCompMovieId={highlightedCompMovieId}
+            onDismissCompHighlight={onDismissCompHighlight}
+            placeField="rottenTomatoesScore"
+            placeRegistry={placeRegistry}
+          />
+        )}
       </div>
 
       <div className="flex items-end justify-between gap-4 pt-2">

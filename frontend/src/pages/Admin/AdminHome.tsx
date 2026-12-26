@@ -18,11 +18,13 @@ import {
   updateAllMovies,
 } from "../../services/movies.service";
 import { useMovieStore } from "../../store/useMovieStore";
+import RefreshProgress from "../../components/RefreshProgress/RefreshProgress";
 import {
   AdminEngagementStats,
   Category,
   JobRun,
   MovieData,
+  RefreshScope,
 } from "../../types";
 
 library.add({ faArrowsRotate });
@@ -31,6 +33,7 @@ library.add({ faArrowsRotate });
 const refreshIcon: IconProp = "fa-solid fa-arrows-rotate";
 
 const RECENT_LIMIT = 40;
+const JOB_POLL_MS = 1500;
 
 type TmdbResult = {
   Title: string;
@@ -134,6 +137,14 @@ function jobStatusClass(status: string) {
     default:
       return "border-cinema-700 bg-cinema-900 text-stone-300";
   }
+}
+
+function runScope(run: JobRun): RefreshScope {
+  return run.summary?.scope ?? "full";
+}
+
+function scopeLabel(scope: RefreshScope) {
+  return scope === "current" ? "Current releases" : "Full";
 }
 
 function summarizeRun(run: JobRun) {
@@ -268,7 +279,11 @@ export default function AdminHome() {
   const { movies, setMovies } = useMovieStore();
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const [isUpdating, setIsUpdating] = useState(false);
+  const [startingScope, setStartingScope] = useState<RefreshScope | null>(
+    null
+  );
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [panelRunId, setPanelRunId] = useState<string | null>(null);
   const [stats, setStats] = useState<AdminEngagementStats | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
   const [statsLoading, setStatsLoading] = useState(true);
@@ -375,19 +390,76 @@ export default function AdminHome() {
     loadCategories();
   }, []);
 
-  async function loadJobRuns() {
-    setJobRunsLoading(true);
-    setJobRunsError(null);
+  async function loadJobRuns({ quiet = false }: { quiet?: boolean } = {}) {
+    if (!quiet) {
+      setJobRunsLoading(true);
+      setJobRunsError(null);
+    }
     try {
       const runs = await getAdminJobRuns({ job: "movie_refresh", limit: 10 });
       setJobRuns(runs);
     } catch (err) {
-      setJobRunsError(
-        err instanceof Error ? err.message : "Failed to load job runs"
-      );
+      if (quiet) {
+        console.error("Failed to poll job runs:", err);
+      } else {
+        setJobRunsError(
+          err instanceof Error ? err.message : "Failed to load job runs"
+        );
+      }
     } finally {
-      setJobRunsLoading(false);
+      if (!quiet) setJobRunsLoading(false);
     }
+  }
+
+  const activeRun = jobRuns.find((run) => run.status === "running") ?? null;
+  const activeRunId = activeRun?.id ?? null;
+  const panelRun = jobRuns.find((run) => run.id === panelRunId) ?? null;
+  const runningScope: RefreshScope | null =
+    startingScope ?? (activeRun ? runScope(activeRun) : null);
+  const isUpdating = runningScope != null;
+  const prevActiveRunId = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (activeRunId) setPanelRunId(activeRunId);
+  }, [activeRunId]);
+
+  useEffect(() => {
+    if (!activeRunId) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const tick = async () => {
+      await loadJobRuns({ quiet: true });
+      if (!cancelled) timer = window.setTimeout(tick, JOB_POLL_MS);
+    };
+    timer = window.setTimeout(tick, JOB_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [activeRunId]);
+
+  useEffect(() => {
+    const finishedRunId = prevActiveRunId.current;
+    prevActiveRunId.current = activeRunId;
+    if (!finishedRunId || activeRunId) return;
+    getSavedMovies()
+      .then(setMovies)
+      .catch((err) => console.error("Failed to reload movies:", err));
+  }, [activeRunId, setMovies]);
+
+  function showRunDetails(runId: string) {
+    setExpandedRunId(runId);
+    window.requestAnimationFrame(() => {
+      const row = document.getElementById(`job-run-${runId}`);
+      const reduceMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
+      row?.scrollIntoView({
+        block: "center",
+        behavior: reduceMotion ? "auto" : "smooth",
+      });
+      row?.focus({ preventScroll: true });
+    });
   }
 
   useEffect(() => {
@@ -473,25 +545,28 @@ export default function AdminHome() {
     return () => window.removeEventListener("keydown", onGlobalKey);
   }, []);
 
-  async function handleUpdateAllMovies() {
+  async function handleRefresh(scope: RefreshScope) {
     if (
+      scope === "full" &&
       !window.confirm(
         "Refresh box-office and metadata for every movie in the database? This can take a while."
       )
     ) {
       return;
     }
-    setIsUpdating(true);
+    setStartingScope(scope);
+    setRefreshError(null);
     try {
-      await updateAllMovies();
-      const updatedMovies = await getSavedMovies();
-      setMovies(updatedMovies);
-      await loadJobRuns();
+      const { jobRunId } = await updateAllMovies(scope);
+      if (jobRunId) setPanelRunId(jobRunId);
+      await loadJobRuns({ quiet: true });
     } catch (error) {
-      console.error("Error updating movies:", error);
-      await loadJobRuns();
+      console.error("Error starting refresh:", error);
+      setRefreshError(
+        error instanceof Error ? error.message : "Failed to start refresh"
+      );
     } finally {
-      setIsUpdating(false);
+      setStartingScope(null);
     }
   }
 
@@ -562,15 +637,43 @@ export default function AdminHome() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={handleUpdateAllMovies}
-            disabled={isUpdating}
-            className="inline-flex items-center gap-2 rounded-lg border border-cinema-800 px-3 py-1.5 text-xs text-stone-400 hover:text-stone-200 hover:border-cinema-600 disabled:opacity-50"
+          <div
+            role="group"
+            aria-label="Refresh movie data"
+            className="inline-flex overflow-hidden rounded-lg border border-cinema-800"
           >
-            <FontAwesomeIcon icon={refreshIcon} size="sm" spin={isUpdating} />
-            {isUpdating ? "Updating…" : "Update all data"}
-          </button>
+            {(["current", "full"] as const).map((scope) => {
+              const isThisRunning = runningScope === scope;
+              const idleLabel =
+                scope === "current" ? "Update current" : "Full update";
+              return (
+                <button
+                  key={scope}
+                  type="button"
+                  onClick={() => void handleRefresh(scope)}
+                  disabled={isUpdating}
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 text-xs transition-colors focus-visible:relative focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-theater-gold disabled:cursor-not-allowed motion-reduce:transition-none ${
+                    scope === "current"
+                      ? "bg-cinema-900/70 text-stone-200 hover:bg-cinema-800 hover:text-white"
+                      : "border-l border-cinema-800 text-stone-400 hover:bg-cinema-900/60 hover:text-stone-200"
+                  } ${isUpdating && !isThisRunning ? "opacity-40" : ""}`}
+                >
+                  {scope === "current" || isThisRunning ? (
+                    <FontAwesomeIcon
+                      icon={refreshIcon}
+                      size="sm"
+                      spin={isThisRunning}
+                    />
+                  ) : null}
+                  {isThisRunning
+                    ? startingScope
+                      ? "Starting…"
+                      : "Updating…"
+                    : idleLabel}
+                </button>
+              );
+            })}
+          </div>
           <button
             type="button"
             onClick={() => navigate("/")}
@@ -580,6 +683,22 @@ export default function AdminHome() {
           </button>
         </div>
       </div>
+
+      {refreshError ? (
+        <p className="text-sm text-rose-300" role="alert">
+          {refreshError}
+        </p>
+      ) : null}
+
+      {panelRun ? (
+        <RefreshProgress
+          run={panelRun}
+          summaryLine={summarizeRun(panelRun)}
+          statusClassName={jobStatusClass(panelRun.status)}
+          onShowDetails={() => showRunDetails(panelRun.id)}
+          onDismiss={() => setPanelRunId(null)}
+        />
+      ) : null}
 
       <section
         className="space-y-3"
@@ -705,8 +824,7 @@ export default function AdminHome() {
             Server runs
           </h2>
           <p className="text-[11px] text-stone-500">
-            Nightly cron + Update all · metadata, then domestic/foreign history
-            scrapes
+            Nightly cron covers current releases, full on Sundays
           </p>
         </div>
         <p className="text-[11px] text-stone-500 leading-snug">
@@ -723,8 +841,7 @@ export default function AdminHome() {
           </p>
         ) : jobRuns.length === 0 ? (
           <p className="text-sm text-stone-500">
-            No recorded runs yet. Trigger Update all data or wait for the nightly
-            cron.
+            No recorded runs yet. Start an update or wait for the nightly cron.
           </p>
         ) : (
           <ul className="rounded-xl border border-cinema-800 divide-y divide-cinema-800/80 overflow-hidden">
@@ -734,6 +851,7 @@ export default function AdminHome() {
               return (
                 <li key={run.id} className="bg-cinema-950/40">
                   <button
+                    id={`job-run-${run.id}`}
                     type="button"
                     onClick={() =>
                       setExpandedRunId((id) => (id === run.id ? null : run.id))
@@ -746,8 +864,14 @@ export default function AdminHome() {
                     >
                       {run.status}
                     </span>
-                    <span className="text-xs text-stone-400 capitalize">
-                      {run.trigger || "unknown"}
+                    <span className="text-xs text-stone-400">
+                      <span className="capitalize">
+                        {run.trigger || "unknown"}
+                      </span>
+                      <span className="text-stone-500">
+                        {" · "}
+                        {scopeLabel(runScope(run))}
+                      </span>
                     </span>
                     <span className="text-xs text-stone-300">
                       {formatRunWhen(run.startedAt)}
@@ -807,6 +931,9 @@ export default function AdminHome() {
                                 territories scraped
                                 {(run.summary?.territoryMarketsFailed ?? 0) > 0
                                   ? ` · ${run.summary?.territoryMarketsFailed} fail`
+                                  : ""}
+                                {(run.summary?.territoryMarketsUnavailable ?? 0) > 0
+                                  ? ` · ${run.summary?.territoryMarketsUnavailable} unavailable on BOM`
                                   : ""}
                                 <span className="block text-[11px] text-stone-500">
                                   Across{" "}

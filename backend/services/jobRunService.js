@@ -23,6 +23,8 @@ function emptyMovieRefreshSummary() {
     territoryMarketsDue: 0,
     territoryMarketsScraped: 0,
     territoryMarketsFailed: 0,
+    /** Markets whose BOM release page returns a 4xx; skipped until their gross changes. */
+    territoryMarketsUnavailable: 0,
     errors: [],
   };
 }
@@ -42,27 +44,59 @@ function pushError(summary, entry) {
   });
 }
 
-async function startJobRun({ job, trigger = null } = {}) {
+async function startJobRun({ job, trigger = null, summary = null } = {}) {
   return JobRun.create({
     job,
     trigger,
     status: 'running',
     startedAt: new Date(),
     finishedAt: null,
-    summary: null,
+    summary,
   });
+}
+
+/**
+ * Writes an in-flight summary snapshot. Uses a static update so nested JSONB
+ * changes (errors pushed onto a shared array) are never skipped by Sequelize
+ * change detection.
+ */
+async function updateJobRunSummary(runId, summary) {
+  await JobRun.update(
+    { summary: JSON.parse(JSON.stringify(summary)) },
+    { where: { id: runId, status: 'running' } }
+  );
 }
 
 async function finishJobRun(runId, { status, summary } = {}) {
   const run = await JobRun.findByPk(runId);
   if (!run) return null;
 
+  let finalSummary = null;
+  if (summary) {
+    const { current, ...rest } = summary;
+    finalSummary = rest;
+  }
+
   await run.update({
     status: status || 'failed',
     finishedAt: new Date(),
-    summary: summary || null,
+    summary: finalSummary,
   });
   return run;
+}
+
+/** A process restart kills in-flight jobs; close out any rows left `running`. */
+async function markInterruptedJobRuns() {
+  const rows = await JobRun.findAll({ where: { status: 'running' } });
+  for (const row of rows) {
+    const { current, ...summary } = row.summary || emptyMovieRefreshSummary();
+    pushError(summary, {
+      stage: 'fatal',
+      message: 'Interrupted: the server restarted before this run finished',
+    });
+    await row.update({ status: 'failed', finishedAt: new Date(), summary });
+  }
+  return rows.length;
 }
 
 function resolveMovieRefreshStatus(summary) {
@@ -110,7 +144,9 @@ module.exports = {
   emptyMovieRefreshSummary,
   pushError,
   startJobRun,
+  updateJobRunSummary,
   finishJobRun,
+  markInterruptedJobRuns,
   resolveMovieRefreshStatus,
   listJobRuns,
   MAX_ERRORS,

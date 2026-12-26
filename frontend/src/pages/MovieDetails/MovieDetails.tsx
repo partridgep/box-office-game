@@ -28,6 +28,9 @@ import {
   FriendComparison,
 } from "../../components/GuessComparisonCards/GuessComparisonCards";
 import BoxOfficeJourneyChart from "../../components/BoxOfficeJourney/BoxOfficeJourneyChart";
+import ActualsLedger, {
+  ReleasedHeadline,
+} from "../../components/ActualsLedger/ActualsLedger";
 import VersusComps from "../../components/VersusComps/VersusComps";
 import SocialProof from "../../components/SocialProof/SocialProof";
 import ShareLink from "../../components/ShareLink/ShareLink";
@@ -38,7 +41,7 @@ import PredictContextSheet, {
   PREDICT_SHEET_PEEK_HEIGHT,
   type SheetHeightChange,
 } from "../../components/PredictContextSheet/PredictContextSheet";
-import { hasAnyActuals } from "../../utils/guessComparison";
+import { actualRtScore, hasAnyActuals } from "../../utils/guessComparison";
 import {
   EMPTY_HIDDEN,
   hiddenCompsUserKey,
@@ -431,6 +434,7 @@ export default function MovieDetails() {
         <PredictionControls
           movieId={movie.id}
           availability={effectiveAvailability}
+          rottenTomatoesActual={actualRtScore(movie)}
           compMarkersByField={compMarkersByField}
           highlightedCompMovieId={highlightedCompId}
           onDismissCompHighlight={clearCompHighlight}
@@ -508,9 +512,13 @@ export default function MovieDetails() {
   };
 
   // Guest seal must finish on the ticket before the results layout replaces it.
-  if (mode === "results" && loggedGuess && !holdPredictForGuest) {
+  // "released" = no guess, windows closed, actuals in: same reel minus the guess-scored sections.
+  const showResults =
+    !holdPredictForGuest &&
+    ((mode === "results" && Boolean(loggedGuess)) || mode === "released");
+  if (showResults) {
     const preferredFriendGuessId =
-      inviterGuess && inviterGuess.user_id !== loggedGuess.user_id
+      loggedGuess && inviterGuess && inviterGuess.user_id !== loggedGuess.user_id
         ? inviterGuess.id
         : undefined;
     // From sm up: each block is its own card. Below sm they share one continuous reel.
@@ -525,41 +533,54 @@ export default function MovieDetails() {
         <div className="relative z-10 pt-5 -mx-4 sm:mx-0">
           <div className="px-4 sm:px-0 mb-6 grid grid-cols-1 lg:grid-cols-[minmax(0,28rem)_1fr] gap-6 items-stretch">
             {renderTitleBlock()}
-            <OverallPerformance
-              movie={movie}
-              userGuess={loggedGuess}
-              allMovieGuesses={allMovieGuesses}
-              friendGuesses={friendGuesses}
-              className="flex flex-col justify-center backdrop-blur-md"
-            />
-          </div>
-
-          <div className="space-y-8 bg-cinema-950/90 backdrop-blur-md px-3 py-5 sm:space-y-6 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
-            <section className={resultsPanel}>
-              <AccuracyGrid
+            {loggedGuess ? (
+              <OverallPerformance
                 movie={movie}
                 userGuess={loggedGuess}
                 allMovieGuesses={allMovieGuesses}
                 friendGuesses={friendGuesses}
-                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
+                className="flex flex-col justify-center backdrop-blur-md"
               />
-            </section>
+            ) : (
+              <ReleasedHeadline
+                movie={movie}
+                className="flex flex-col justify-center backdrop-blur-md"
+              />
+            )}
+          </div>
+
+          <div className="space-y-8 bg-cinema-950/90 backdrop-blur-md px-3 py-5 sm:space-y-6 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
+            {loggedGuess ? (
+              <section className={resultsPanel}>
+                <AccuracyGrid
+                  movie={movie}
+                  userGuess={loggedGuess}
+                  allMovieGuesses={allMovieGuesses}
+                  friendGuesses={friendGuesses}
+                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
+                />
+              </section>
+            ) : (
+              <ActualsLedger movie={movie} className={resultsPanel} />
+            )}
 
             <section className={resultsPanel}>
               <BoxOfficeJourneyChart
                 domesticWeekly={boxOffice.weekly}
                 internationalWeekly={boxOffice.international?.weekly ?? []}
-                userFinalDomesticPrediction={loggedGuess.final_domestic}
-                userFinalInternationalPrediction={loggedGuess.final_international}
+                userFinalDomesticPrediction={loggedGuess?.final_domestic ?? null}
+                userFinalInternationalPrediction={loggedGuess?.final_international ?? null}
               />
             </section>
 
-            <VersusComps
-              movie={movie}
-              userGuess={loggedGuess}
-              groups={compGroups}
-              className={resultsPanel}
-            />
+            {loggedGuess && (
+              <VersusComps
+                movie={movie}
+                userGuess={loggedGuess}
+                groups={compGroups}
+                className={resultsPanel}
+              />
+            )}
 
             <section
               className={`${resultsPanel} -mx-3 sm:mx-0 sm:overflow-hidden sm:p-0`}
@@ -573,7 +594,7 @@ export default function MovieDetails() {
               />
             </section>
 
-            {friendGuesses.length > 0 && (
+            {loggedGuess && friendGuesses.length > 0 && (
               <section className={resultsPanel}>
                 <FriendComparison
                   movie={movie}

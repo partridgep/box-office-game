@@ -87,16 +87,31 @@ const needsPeriodScrape = (territory) => {
  * `force` re-reads every territory with a gross. One BOM request per
  * territory, spaced out.
  */
-const refreshTerritoryPeriods = async (movie, { force = false } = {}) => {
+const refreshTerritoryPeriods = async (movie, { force = false, onTerritory = null } = {}) => {
     const territories = await MovieBomTerritory.findAll({
         where: { movie_id: movie.id },
         order: [['gross', 'DESC NULLS LAST']],
     });
     const due = territories.filter((t) => (force ? Boolean(t.gross) : needsPeriodScrape(t)));
 
-    const result = { total: territories.length, due: due.length, scraped: 0, rows: 0, failed: 0 };
+    const result = {
+        total: territories.length,
+        due: due.length,
+        scraped: 0,
+        rows: 0,
+        failed: 0,
+        unavailable: 0,
+    };
 
-    for (const territory of due) {
+    for (const [index, territory] of due.entries()) {
+        if (onTerritory) {
+            await onTerritory({
+                market: territory.market,
+                region: territory.region,
+                index,
+                total: due.length,
+            });
+        }
         try {
             const periods = await scrapeReleasePeriods(territory.release_id, 'weekend');
             const region =
@@ -110,7 +125,17 @@ const refreshTerritoryPeriods = async (movie, { force = false } = {}) => {
             });
             result.scraped++;
         } catch (err) {
-            result.failed++;
+            // BOM sometimes links releases whose pages it can't serve (4xx).
+            // Mark them checked at this gross so they're retried only when it moves.
+            if (err.status >= 400 && err.status < 500) {
+                await territory.update({
+                    periods_gross: territory.gross,
+                    periods_scraped_at: new Date(),
+                });
+                result.unavailable++;
+            } else {
+                result.failed++;
+            }
             console.error(`Failed to scrape ${territory.market} (${territory.release_id}) for ${movie.title}:`, err.message);
         }
 

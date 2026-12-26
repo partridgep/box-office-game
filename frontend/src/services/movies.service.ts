@@ -1,4 +1,4 @@
-import { BoxOfficeHistory, InternationalRefreshResult, RunPhase } from '../types';
+import { BoxOfficeHistory, InternationalRefreshResult, RefreshScope, RunPhase } from '../types';
 
 export async function getMovieRunPhases(
   movieIds: string[]
@@ -98,20 +98,30 @@ export const updateMovieDetails = async (movieData: Record<string, any>) => {
   return response.json();
 };
 
-export const updateAllMovies = async () => {
-  console.log("updateAllMovies")
+/** Starts a background refresh; resolves as soon as the server accepts it. */
+export const updateAllMovies = async (
+  scope: RefreshScope = 'full',
+): Promise<{
+  jobRunId: string | null;
+  alreadyRunning: boolean;
+}> => {
   const response = await fetch(`/api/refresh-movies`, {
       method: 'POST',
       headers: {
           'Content-Type': 'application/json',
       },
+      body: JSON.stringify({ scope }),
   });
 
+  const body = await response.json().catch(() => ({}));
+  if (response.status === 409) {
+      return { jobRunId: body.jobRunId ?? null, alreadyRunning: true };
+  }
   if (!response.ok) {
-      throw new Error('Failed to update movies');
+      throw new Error(body.error || body.message || 'Failed to start refresh');
   }
 
-  return response.json();
+  return { jobRunId: body.jobRunId ?? null, alreadyRunning: false };
 };
 
 export const deleteMovie = async (imdbID: string) => {

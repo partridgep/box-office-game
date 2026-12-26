@@ -43,6 +43,12 @@ export function getMovieActuals(movie: MovieData) {
   };
 }
 
+/** Scraped scores can be "N/A", which parses to NaN. */
+export function actualRtScore(movie: MovieData): number | null {
+  const score = getMovieActuals(movie).rottenTomatoesScore;
+  return score != null && Number.isFinite(score) ? score : null;
+}
+
 export function hasAnyActuals(movie: MovieData): boolean {
   const actuals = getMovieActuals(movie);
   return (

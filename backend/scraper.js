@@ -8,121 +8,104 @@ const cheerio = require("cheerio");
 
 const BOM_ORIGIN = "https://www.boxofficemojo.com";
 
-const INTERNATIONAL_REGIONS = [
-  "Europe, Middle East, and Africa",
-  "Latin America",
-  "Asia Pacific",
-  "China",
-];
-
 function parseMoney(value) {
   if (!value) return 0;
   const n = Number(value.replace(/[$,]/g, ""));
   return Number.isFinite(n) ? n : 0;
 }
 
-function getOpeningCellText($, row) {
-  const cell = $(row).find("td:nth-child(3)");
-  return cell.find("span.money").text().trim() || cell.text().trim();
+function normalizeText(value) {
+  return value.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
 /**
- * Sums international opening weekend totals from either:
- * - title-page region tables under matching <h3> headers, or
- * - release-group tables (table.releases-by-region) with matching <th> headers
+ * Reads a hero total ("Worldwide", "Domestic (41.1%)", "International (58.9%)").
+ * Re-release titles label the primary total "Worldwide (all releases)".
  */
-function sumInternationalOpenings($) {
-  let total = 0;
-
-  $("h3").each((_, el) => {
-    const header = $(el).text().trim();
-    if (!INTERNATIONAL_REGIONS.includes(header)) return;
-
-    $(el)
-      .next("table")
-      .find("tr")
-      .each((_, row) => {
-        total += parseMoney(getOpeningCellText($, row));
-      });
-  });
-
-  if (total > 0) return total;
-
-  $("table.releases-by-region").each((_, table) => {
-    const header = $(table).find('th[colspan="4"]').first().text().trim();
-    if (!INTERNATIONAL_REGIONS.includes(header)) return;
-
-    $(table)
-      .find("tr")
-      .each((_, row) => {
-        if ($(row).find("td").length === 0) return;
-        total += parseMoney(getOpeningCellText($, row));
-      });
-  });
-
-  return total;
+function getHeroTotal($, label) {
+  const prefix = label.toLowerCase();
+  return (
+    $(".mojo-hero-total")
+      .filter((_, el) =>
+        normalizeText($(el).find(".mojo-hero-total-label").text()).startsWith(prefix)
+      )
+      .first()
+      .find(".mojo-hero-total-value")
+      .text()
+      .trim() || null
+  );
 }
 
+/** Reads a summary banner value by its full label, e.g. "Opening Weekend (domestic)". */
+function getBannerMoney($, label) {
+  const wanted = label.toLowerCase();
+  return (
+    $(".mojo-area-banner-label")
+      .filter((_, el) => normalizeText($(el).text()) === wanted)
+      .first()
+      .closest("div")
+      .find(".mojo-area-banner-value span.money")
+      .first()
+      .text()
+      .trim() || null
+  );
+}
+
+/** Re-release titles link their original run from the release picker dropdown. */
 function findOriginalReleaseHref($) {
-  const original = $("a")
+  return $('option[value*="/releasegroup/"]')
     .filter((_, el) => $(el).text().trim() === "Original Release")
     .first()
-    .attr("href");
-
-  if (original) return original;
-
-  // Fallback: first release-group link in the By Release table
-  return $("h3")
-    .filter((_, el) => $(el).text().trim() === "By Release")
-    .first()
-    .next("table")
-    .find('a[href*="/releasegroup/"]')
-    .first()
-    .attr("href");
+    .attr("value");
 }
 
 function getMoneyCellText(cell) {
   return cell.find("span.money").text().trim() || cell.text().trim();
 }
 
+function areaTableColumns($, table) {
+  const columns = {};
+  table
+    .find("tr")
+    .first()
+    .find("th")
+    .each((i, th) => {
+      const label = $(th).find("a").first().text().trim() || $(th).text().trim();
+      columns[label] = i;
+    });
+  return columns;
+}
+
 /**
  * Lists every international territory release (market, release ID, release
- * date, opening, current gross) from either the title-page region tables or
- * release-group tables. Domestic is excluded.
+ * date, opening, current gross) from the area table. Domestic and the
+ * "Other areas" lump are excluded. Re-release title pages aggregate rows by
+ * area without release IDs, so they yield nothing; use the release group page.
  */
 function parseTerritories($) {
+  const table = $("table.mojo-area-table").first();
+  if (!table.length) return [];
+
+  const columns = areaTableColumns($, table);
   const territories = new Map();
 
-  const addRow = (row) => {
+  table.find("tr.mojo-area-table-row").each((_, row) => {
     const cells = $(row).find("td");
-    if (cells.length < 4) return;
+    const cell = (label) => (columns[label] == null ? $() : cells.eq(columns[label]));
 
-    const market = cells.eq(0).text().trim();
-    const href = cells.eq(0).find('a[href*="/release/rl"]').first().attr("href");
-    const releaseId = href?.match(/\/release\/(rl\d+)/)?.[1];
+    const link = cell("Area").find('a[href*="/release/rl"]').first();
+    const releaseId = link.attr("href")?.match(/\/release\/(rl\d+)/)?.[1];
+    const market = link.text().trim();
     if (!releaseId || market === "Domestic" || territories.has(releaseId)) return;
 
     territories.set(releaseId, {
       market,
       releaseId,
-      releaseDate: parseLongDate(cells.eq(1).text().trim()),
-      opening: parseMoney(getMoneyCellText(cells.eq(2))) || null,
-      gross: parseMoney(getMoneyCellText(cells.eq(3))) || null,
+      releaseDate: parseLongDate(cell("Release Date").text()),
+      opening: parseMoney(getMoneyCellText(cell("Opening Weekend"))) || null,
+      gross: parseMoney(getMoneyCellText(cell("Gross"))) || null,
     });
-  };
-
-  $("h3").each((_, el) => {
-    if (!INTERNATIONAL_REGIONS.includes($(el).text().trim())) return;
-    $(el).next("table").find("tr").each((_, row) => addRow(row));
   });
-
-  if (territories.size === 0) {
-    $("table.releases-by-region").each((_, table) => {
-      const header = $(table).find('th[colspan="4"]').first().text().trim();
-      if (!INTERNATIONAL_REGIONS.includes(header)) return;
-      $(table).find("tr").each((_, row) => addRow(row));
-    });
-  }
 
   return [...territories.values()];
 }
@@ -146,7 +129,9 @@ async function fetchBomPage(url) {
   });
 
   if (!res.ok) {
-    throw new Error(`Failed to load Box Office Mojo page: ${url}`);
+    const error = new Error(`Box Office Mojo returned ${res.status} for ${url}`);
+    error.status = res.status;
+    throw error;
   }
 
   return cheerio.load(await res.text());
@@ -160,58 +145,28 @@ async function scrapeBoxOffice(imdbID) {
   const url = `${BOM_ORIGIN}/title/${imdbID}/`;
   const $ = await fetchBomPage(url);
 
-  // Select the performance summary table
-  const performanceTable = $(".mojo-performance-summary-table");
+  // Totals span every release, so they always come from the title page.
+  const domesticGross = getHeroTotal($, "Domestic");
+  const internationalGross = getHeroTotal($, "International");
+  const worldwideGross = getHeroTotal($, "Worldwide");
 
-  const getMoneyByLabel = (label) => {
-    const span = performanceTable
-      .find("span.a-size-small")
-      .filter((i, el) => $(el).text().includes(label))
-      .first();
-
-    return (
-      span.closest("div").find("span.money").text().trim() || null
-    );
-  };
-
-  const domesticGross = getMoneyByLabel("Domestic");
-  const internationalGross = getMoneyByLabel("International");
-  const worldwideGross = getMoneyByLabel("Worldwide");
-
-  const summaryValues = $(".mojo-summary-values");
+  // Re-release title pages only show aggregates; the opening and per-territory
+  // releases of the original run live on the Original Release group page.
+  const releaseHref = findOriginalReleaseHref($);
+  const $release = releaseHref
+    ? await fetchBomPage(new URL(releaseHref, BOM_ORIGIN).toString())
+    : $;
 
   const domesticOpening =
-    summaryValues
-      .find("div")
-      .filter(
-        (i, el) =>
-          $(el).find("span").first().text().trim() === "Domestic Opening"
-      )
-      .find("span.money")
-      .text()
-      .trim() || null;
+    getBannerMoney($release, "Opening Weekend (domestic)") ||
+    getBannerMoney($, "Opening Weekend (domestic)");
+  const bomReleaseId = findDomesticReleaseId($release);
+  const territories = parseTerritories($release);
 
-  let internationalOpeningTotal = sumInternationalOpenings($);
-  let bomReleaseId = null;
-  let territories;
-
-  // Re-release title pages only show aggregates, and their "Domestic" link can
-  // point at a re-release; openings and the original releases live on the
-  // Original Release group page.
-  const releaseHref = findOriginalReleaseHref($);
-  if (releaseHref) {
-    const releaseUrl = new URL(releaseHref, BOM_ORIGIN).toString();
-    const $release = await fetchBomPage(releaseUrl);
-    bomReleaseId = findDomesticReleaseId($release);
-    territories = parseTerritories($release);
-    if (internationalOpeningTotal === 0) {
-      internationalOpeningTotal = sumInternationalOpenings($release);
-    }
-  } else {
-    bomReleaseId = findDomesticReleaseId($);
-    territories = parseTerritories($);
-  }
-
+  const internationalOpeningTotal = territories.reduce(
+    (sum, territory) => sum + (territory.opening || 0),
+    0
+  );
   const internationalOpening =
     internationalOpeningTotal > 0
       ? `$${internationalOpeningTotal.toLocaleString()}`
@@ -248,9 +203,12 @@ function toIsoDate(year, month, day) {
   return new Date(Date.UTC(year, month, day)).toISOString().slice(0, 10);
 }
 
-/** Parses "Jul 17, 2026" or "2026 Jul 17" (BOM varies by locale); null for blanks. */
+/** Parses "Fri Jul 17, 2026", "Jul 17, 2026" or "2026 Jul 17" (BOM varies by locale); null for blanks. */
 function parseLongDate(label) {
-  const text = label?.replace(/\s+/g, " ").trim();
+  const text = label
+    ?.replace(/\s+/g, " ")
+    .trim()
+    .replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) /, "");
   if (!text) return null;
 
   const monthFirst = text.match(/^([A-Z][a-z]{2}) (\d{1,2}), (\d{4})$/);

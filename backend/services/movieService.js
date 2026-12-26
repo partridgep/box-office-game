@@ -8,6 +8,15 @@ const { Movie } = db;
 const formatDollars = (amount) =>
   amount ? `$${amount.toLocaleString('en-US')}` : null;
 
+const SCRAPED_FIELDS = [
+  'bomReleaseId',
+  'domesticGross',
+  'internationalGross',
+  'worldwideGross',
+  'domesticOpening',
+  'internationalOpening',
+];
+
 // search for movies using TMDB
 const searchMovies = async (search, year) => {
   const params = new URLSearchParams({
@@ -250,8 +259,11 @@ const updateMovieDetails = async (tmdbID, updatedData) => {
       }
     }
 
-    if (data.bomReleaseId == null) {
-      delete data.bomReleaseId;
+    // A failed or broken scrape yields nulls; keep the last known values.
+    for (const field of SCRAPED_FIELDS) {
+      if (data[field] == null) {
+        delete data[field];
+      }
     }
 
     await movie.update(data);

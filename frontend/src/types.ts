@@ -215,8 +215,13 @@ export type JobRunError = {
   at?: string;
 };
 
+export type RefreshScope = "full" | "current";
+
 export type MovieRefreshSummary = {
+  scope?: RefreshScope;
   moviesTotal?: number;
+  /** All movies in the database; `moviesTotal` is the scoped subset. */
+  moviesInDatabase?: number;
   moviesUpdated?: number;
   moviesSkipped?: number;
   moviesFailed?: number;
@@ -229,8 +234,30 @@ export type MovieRefreshSummary = {
   territoryMarketsDue?: number;
   territoryMarketsScraped?: number;
   territoryMarketsFailed?: number;
+  territoryMarketsUnavailable?: number;
   errors?: JobRunError[];
   errorsTruncated?: boolean;
+  /** Present only while the run is in flight. */
+  current?: MovieRefreshProgress;
+};
+
+export type MovieRefreshPhase = "metadata" | "domestic" | "foreign" | "run_phase";
+
+export type MovieRefreshProgress = {
+  phase: MovieRefreshPhase;
+  /** Zero-based position of the current item within the phase. */
+  index: number;
+  total: number;
+  title?: string;
+  /** Metadata phase: titles in the current concurrent batch. */
+  titles?: string[];
+  territory?: {
+    market: string | null;
+    region: string | null;
+    index: number;
+    total: number;
+  };
+  at: string;
 };
 
 export type JobRun = {

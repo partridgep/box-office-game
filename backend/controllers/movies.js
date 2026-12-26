@@ -116,16 +116,17 @@ const updateMovie = async (req, res) => {
 const updateAllMovies = async (req, res) => {
   console.log("Manual request: refreshing movies...");
 
-  const result = await runMovieRefresh({ trigger: 'manual' });
-  console.log(result)
-  if (result.success) {
-    res.status(200).json({ message: 'Movies refreshed successfully.', data: result });
-  } else {
-    res.status(500).json({
-      message: "Failed to refresh movies.",
-      error: result.error,
-      data: result,
+  try {
+    const { started, jobRunId } = await runMovieRefresh.startMovieRefresh({
+      trigger: 'manual',
+      scope: req.body?.scope,
     });
+    if (!started) {
+      return res.status(409).json({ message: 'A refresh is already running.', jobRunId });
+    }
+    res.status(202).json({ message: 'Movie refresh started.', jobRunId });
+  } catch (error) {
+    res.status(500).json({ message: 'Failed to start movie refresh.', error: error.message });
   }
 };
 
