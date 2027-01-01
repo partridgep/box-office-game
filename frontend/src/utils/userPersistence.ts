@@ -5,6 +5,7 @@ export interface PersistableUser {
   short_id: string;
   name: string;
   access_key?: string;
+  role?: "player" | "admin";
 }
 
 export async function persistUser(user: PersistableUser) {

@@ -17,7 +17,7 @@ import {
 import { getAllGuessesForMovie } from "../../services/guesses.service";
 import {
   deleteMovie,
-  getMovieDetails,
+  getAdminMovieDetails,
   saveMovieDetails,
   updateMovieDetails,
 } from "../../services/movies.service";
@@ -172,7 +172,7 @@ const MovieDetailsAdmin = () => {
     let cancelled = false;
     (async () => {
       try {
-        const result: MovieData = await getMovieDetails(id);
+        const result: MovieData = await getAdminMovieDetails(id);
         if (cancelled) return;
         const fromStore = useMovieStore.getState().movies[id];
         setMovie(fromStore ?? result);
@@ -259,7 +259,7 @@ const MovieDetailsAdmin = () => {
 
   const fetchMovieDetails = async () => {
     try {
-      const result: MovieData = await getMovieDetails(id!);
+      const result: MovieData = await getAdminMovieDetails(id!);
       setMovie(result);
       return result;
     } catch (error) {

@@ -680,8 +680,7 @@ export default function HistoricalComps({
 
       {!hadReleasedComps ? (
         <p className="text-sm text-stone-500">
-          No comps yet. Add this movie to a category, borrow another category, or
-          curate comps in admin.
+          No comps yet
         </p>
       ) : !hasComps ? (
         <p className="text-sm text-stone-500">

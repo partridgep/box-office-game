@@ -9,9 +9,11 @@ const iconButton =
 
 export default function ShareLink({
   shareLink,
+  movieTitle,
   onClose,
 }: {
   shareLink: string;
+  movieTitle: string;
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -41,8 +43,8 @@ export default function ShareLink({
   async function handleShare() {
     try {
       await navigator.share({
-        title: "My box office guess",
-        text: "Check out my prediction on Box Office Guesser.",
+        title: movieTitle,
+        text: `Can you predict the box office performance for ${movieTitle}? We'll see if you end up more accurate than me!`,
         url: shareLink,
       });
     } catch {

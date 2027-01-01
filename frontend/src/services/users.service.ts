@@ -1,9 +1,17 @@
 import { apiClient } from "./apiClient";
 import { tryRefreshAfterUnauthorized } from "./authSession";
-import { Guess, GuessUser } from "../types";
+import { Guess } from "../types";
+import type { UserRole } from "../utils/adminAccess";
+
+export interface SessionUser {
+  id: string;
+  name: string;
+  short_id: string;
+  role?: UserRole;
+}
 
 interface LoginResponse {
-  user: GuessUser;
+  user: SessionUser;
   token: string;
 }
 // interface SignupResponse {
@@ -183,3 +191,6 @@ export const connectUsers = async (inviterId: string) => {
     body: { inviterId },
   });
 };
+
+export const getCurrentUser = async (): Promise<SessionUser> =>
+  (await apiClient<{ user: SessionUser }>("/api/users/me")).user;

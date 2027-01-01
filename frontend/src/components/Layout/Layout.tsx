@@ -5,15 +5,23 @@ import {
   useRef,
   useState,
   type ReactNode,
-  type RefObject,
 } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Clapperboard, Loader2, Target, UserRound, Users } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
+import {
+  ChevronDown,
+  Clapperboard,
+  Loader2,
+  Target,
+  UserRound,
+  Users,
+} from "lucide-react";
 import { useUserStore } from "../../store/useUserStore";
 import { useFriendsStore } from "../../store/useFriendsStore";
 import RecoverAccount from "../RecoverAccount/RecoverAccount";
 import InviteDialog from "../Friends/InviteDialog";
 import BrandMark from "./BrandMark";
+import AccountMenu from "./AccountMenu";
+import { canAccessAdmin } from "../../utils/adminAccess";
 import {
   isDocumentReload,
   RESTORE_SCROLL_STATE,
@@ -63,6 +71,7 @@ export default function Layout({ children }: LayoutProps) {
   const logout = useUserStore((state) => state.logout);
 
   const [accountOpen, setAccountOpen] = useState(false);
+  const [accountFocus, setAccountFocus] = useState<"first" | "last">("first");
   const [inviteOpen, setInviteOpen] = useState(false);
   const [flickerKey, setFlickerKey] = useState(0);
   const [flickerTab, setFlickerTab] = useState<BottomTab | null>(null);
@@ -72,10 +81,33 @@ export default function Layout({ children }: LayoutProps) {
   const accountTriggerRef = useRef<HTMLButtonElement>(null);
   const youPanelRef = useRef<HTMLDivElement>(null);
   const youTriggerRef = useRef<HTMLButtonElement>(null);
+  const restoreButtonRef = useRef<HTMLButtonElement>(null);
 
   const followingCount = useFriendsStore((state) => state.following.length);
   const followingLoaded = useFriendsStore((state) => state.loaded);
   const loadFollowing = useFriendsStore((state) => state.loadFollowing);
+
+  useLayoutEffect(() => {
+    if (isDesktop) {
+      document.documentElement.style.removeProperty("--bottom-nav-height");
+      return;
+    }
+    const bar = document.querySelector<HTMLElement>("[data-bottom-nav]");
+    if (!bar) return;
+    const sync = () => {
+      document.documentElement.style.setProperty(
+        "--bottom-nav-height",
+        `${Math.ceil(bar.getBoundingClientRect().height)}px`
+      );
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      document.documentElement.style.removeProperty("--bottom-nav-height");
+    };
+  }, [isDesktop]);
 
   const signedIn = sessionStatus === "ready" && Boolean(user);
   const upcomingActive = isUpcomingPath(location.pathname) && !accountOpen;
@@ -122,7 +154,23 @@ export default function Layout({ children }: LayoutProps) {
     setFlickerTab(tab);
     setFlickerKey((k) => k + 1);
     setAccountOpen(false);
+    setAccountFocus("first");
   }, [location.pathname]);
+
+  function accountTrigger() {
+    return isDesktop ? accountTriggerRef.current : youTriggerRef.current;
+  }
+
+  function closeAccount({ restoreFocus = false }: { restoreFocus?: boolean } = {}) {
+    setAccountOpen(false);
+    setAccountFocus("first");
+    if (restoreFocus) accountTrigger()?.focus();
+  }
+
+  function openAccount(focus: "first" | "last" = "first") {
+    setAccountFocus(focus);
+    setAccountOpen(true);
+  }
 
   useEffect(() => {
     if (!accountOpen) return;
@@ -137,11 +185,14 @@ export default function Layout({ children }: LayoutProps) {
       ) {
         return;
       }
-      setAccountOpen(false);
+      const backdrop =
+        target instanceof Element &&
+        Boolean(target.closest("[data-account-backdrop]"));
+      closeAccount({ restoreFocus: backdrop });
     }
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setAccountOpen(false);
+      if (event.key === "Escape") closeAccount({ restoreFocus: true });
     }
 
     document.addEventListener("mousedown", onPointerDown);
@@ -150,7 +201,7 @@ export default function Layout({ children }: LayoutProps) {
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [accountOpen]);
+  }, [accountOpen, isDesktop]);
 
   function navigateToTop(to: string) {
     if (location.pathname === to) {
@@ -182,61 +233,17 @@ export default function Layout({ children }: LayoutProps) {
       openRestoreAccess();
       return;
     }
-    setAccountOpen((open) => !open);
+    if (accountOpen) closeAccount();
+    else openAccount();
   }
 
-  function renderAccountActions(
-    panelRef: RefObject<HTMLDivElement>,
-    { openUp = false }: { openUp?: boolean } = {}
-  ) {
-    if (!signedIn || !user) return null;
-    return (
-      <div
-        ref={panelRef}
-        id={accountMenuId}
-        className={`${styles.accountPanel} ${openUp ? styles.accountPanelUp : ""}`}
-        role="menu"
-        aria-label="Account"
-      >
-        <p
-          className="px-2.5 py-1.5 text-xs text-stone-500 truncate"
-          role="presentation"
-        >
-          {user.name}
-        </p>
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
-            setAccountOpen(false);
-            setInviteOpen(true);
-          }}
-        >
-          Invite
-        </button>
-        <Link
-          role="menuitem"
-          to="/admin"
-          onClick={(event) => {
-            event.preventDefault();
-            setAccountOpen(false);
-            navigateToTop("/admin");
-          }}
-        >
-          Admin
-        </Link>
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
-            setAccountOpen(false);
-            logout();
-          }}
-        >
-          Log out
-        </button>
-      </div>
-    );
+  function handleAccountLogout() {
+    logout();
+    closeAccount();
+    queueMicrotask(() => {
+      if (isDesktop) restoreButtonRef.current?.focus();
+      else youTriggerRef.current?.focus();
+    });
   }
 
   return (
@@ -307,21 +314,58 @@ export default function Layout({ children }: LayoutProps) {
               <button
                 ref={accountTriggerRef}
                 type="button"
-                className={styles.accountTrigger}
+                className={`${styles.accountTrigger} ${
+                  accountOpen ? styles.accountTriggerOpen : ""
+                }`}
                 aria-haspopup="menu"
                 aria-expanded={accountOpen}
                 aria-controls={accountMenuId}
                 onClick={toggleAccount}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    openAccount("first");
+                  } else if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    openAccount("last");
+                  }
+                }}
               >
                 <UserRound size={15} aria-hidden />
                 <span className={styles.accountName}>{user.name}</span>
+                <ChevronDown
+                  size={14}
+                  strokeWidth={2}
+                  className={styles.accountChevron}
+                  aria-hidden
+                />
               </button>
-              {accountOpen ? renderAccountActions(accountPanelRef) : null}
+              {accountOpen ? (
+                <AccountMenu
+                  user={user}
+                  variant="desktop"
+                  menuId={accountMenuId}
+                  panelRef={accountPanelRef}
+                  showAdmin={canAccessAdmin(user)}
+                  initialFocus={accountFocus}
+                  onClose={closeAccount}
+                  onInvite={() => {
+                    closeAccount();
+                    setInviteOpen(true);
+                  }}
+                  onAdmin={() => {
+                    closeAccount();
+                    navigateToTop("/admin");
+                  }}
+                  onLogout={handleAccountLogout}
+                />
+              ) : null}
             </div>
           ) : null}
 
           {isDesktop && sessionStatus !== "booting" && !signedIn ? (
             <button
+              ref={restoreButtonRef}
               type="button"
               onClick={() => openRestoreAccess()}
               className={styles.restoreButton}
@@ -344,6 +388,26 @@ export default function Layout({ children }: LayoutProps) {
       )}
 
       <main className={styles.main}>{children}</main>
+
+      {!isDesktop && accountOpen && signedIn && user ? (
+        <AccountMenu
+          user={user}
+          variant="sheet"
+          menuId={accountMenuId}
+          panelRef={youPanelRef}
+          showAdmin={canAccessAdmin(user)}
+          onClose={closeAccount}
+          onInvite={() => {
+            closeAccount();
+            setInviteOpen(true);
+          }}
+          onAdmin={() => {
+            closeAccount();
+            navigateToTop("/admin");
+          }}
+          onLogout={handleAccountLogout}
+        />
+      ) : null}
 
       {!isDesktop ? (
         <nav
@@ -420,7 +484,7 @@ export default function Layout({ children }: LayoutProps) {
             <span className={styles.bottomLabel}>Friends</span>
           </button>
 
-          <div className="relative">
+          <div>
             <button
               ref={youTriggerRef}
               type="button"
@@ -428,7 +492,7 @@ export default function Layout({ children }: LayoutProps) {
                 youActive ? styles.bottomItemActive : ""
               }`}
               onClick={toggleAccount}
-              aria-haspopup={signedIn ? "menu" : undefined}
+              aria-haspopup={signedIn ? "dialog" : undefined}
               aria-expanded={signedIn ? accountOpen : undefined}
               aria-controls={signedIn ? accountMenuId : undefined}
             >
@@ -448,9 +512,6 @@ export default function Layout({ children }: LayoutProps) {
                 {signedIn ? "You" : "Sign in"}
               </span>
             </button>
-            {accountOpen && signedIn
-              ? renderAccountActions(youPanelRef, { openUp: true })
-              : null}
           </div>
         </nav>
       ) : null}

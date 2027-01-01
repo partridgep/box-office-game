@@ -146,7 +146,10 @@ async function createCategory(data) {
     slug,
     lobby_label: lobbyLabel,
     comp_label: compLabel,
-    sort_order: data.sort_order ?? 0,
+    sort_order:
+      data.sort_order !== undefined
+        ? data.sort_order
+        : ((await Category.max('sort_order')) ?? -1) + 1,
     is_active: data.is_active !== undefined ? Boolean(data.is_active) : true,
     display_in_lobby:
       data.display_in_lobby !== undefined
@@ -187,6 +190,38 @@ async function updateCategory(id, data) {
 async function deleteCategory(id) {
   const deleted = await Category.destroy({ where: { id } });
   if (!deleted) throw new Error('Category not found');
+}
+
+async function reorderCategories(categoryIds = []) {
+  if (!Array.isArray(categoryIds) || categoryIds.length === 0) {
+    throw new Error('categoryIds must be a non-empty array');
+  }
+
+  const uniqueIds = [...new Set(categoryIds.filter(Boolean))];
+  if (uniqueIds.length !== categoryIds.length) {
+    throw new Error('categoryIds must be unique');
+  }
+
+  const existing = await Category.findAll({ attributes: ['id'] });
+  if (uniqueIds.length !== existing.length) {
+    throw new Error('categoryIds must include every category');
+  }
+
+  const existingIds = new Set(existing.map((category) => category.id));
+  if (uniqueIds.some((id) => !existingIds.has(id))) {
+    throw new Error('One or more categories were not found');
+  }
+
+  await sequelize.transaction(async (transaction) => {
+    for (let index = 0; index < uniqueIds.length; index += 1) {
+      await Category.update(
+        { sort_order: index },
+        { where: { id: uniqueIds[index] }, transaction }
+      );
+    }
+  });
+
+  return listCategories();
 }
 
 async function setCategoryMovies(categoryId, movieIds = []) {
@@ -791,6 +826,7 @@ module.exports = {
   createCategory,
   updateCategory,
   deleteCategory,
+  reorderCategories,
   setCategoryMovies,
   getLobbySections,
   getCompGroupsForMovie,

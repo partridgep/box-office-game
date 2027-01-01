@@ -1,12 +1,8 @@
 import { AdminEngagementStats, JobRun } from "../types";
+import { apiClient } from "./apiClient";
 
 export const getAdminStats = async (): Promise<AdminEngagementStats> => {
-  const response = await fetch("/api/admin/stats");
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to load admin stats");
-  }
-  return response.json();
+  return apiClient<AdminEngagementStats>("/api/admin/stats");
 };
 
 export const getAdminJobRuns = async (opts?: {
@@ -17,13 +13,8 @@ export const getAdminJobRuns = async (opts?: {
   if (opts?.job) params.set("job", opts.job);
   if (opts?.limit != null) params.set("limit", String(opts.limit));
   const qs = params.toString();
-  const response = await fetch(
+  const body = await apiClient<{ data?: JobRun[] }>(
     `/api/admin/job-runs${qs ? `?${qs}` : ""}`
   );
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to load job runs");
-  }
-  const body = await response.json();
   return body.data ?? [];
 };

@@ -393,6 +393,68 @@
   border-radius: 999px;
 }
 
+.shelfReorder {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.125rem;
+}
+
+.shelfReorderButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.375rem;
+  color: color-mix(in srgb, var(--color-theater-gold, #e6c567) 55%, #a8a29e);
+  transition: color 160ms ease, background-color 160ms ease;
+}
+
+.shelfReorderButton:hover:not(:disabled) {
+  color: var(--color-theater-gold, #e6c567);
+  background: color-mix(in srgb, var(--color-theater-gold, #e6c567) 12%, transparent);
+}
+
+.shelfReorderButton:focus-visible {
+  outline: 2px solid var(--color-theater-gold, #e6c567);
+  outline-offset: 2px;
+}
+
+.shelfReorderButton:disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
+}
+
+.shelfReorderGrip {
+  cursor: grab;
+}
+
+.shelfReorderGrip:active {
+  cursor: grabbing;
+}
+
+.shelfReorderTarget {
+  border-radius: 0.75rem;
+  transition: background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.shelfReorderTargetOver {
+  background: color-mix(in srgb, var(--color-theater-gold, #e6c567) 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-theater-gold, #e6c567) 55%, transparent);
+}
+
+.shelfReorderTargetDragging {
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shelfReorderButton,
+  .shelfReorderTarget {
+    transition: none;
+  }
+}
+
 .shelfItem {
   flex: 0 0 auto;
   width: 7.5rem;

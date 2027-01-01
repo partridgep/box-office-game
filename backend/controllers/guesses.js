@@ -75,7 +75,7 @@ const getAllGuessesForMovie = async (req, res) => {
   }
 
   try {
-    // Admin tooling passes full=1 to include guesser identities (no auth gate yet).
+    // Admin tooling passes full=1 to include guesser identities.
     const includeIdentities =
       req.query.full === '1' || req.query.full === 'true';
     const guesses = await fetchAllGuessesForMovie(movie_id, req.user?.id, {

@@ -3,6 +3,7 @@ require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 const {
     searchMovies,
     getMovieById,
+    getSavedMovieByTmdbId,
     saveMovie,
     deleteMovie,
     getAllSavedMovies,
@@ -39,8 +40,27 @@ const getMovieSearch = async (req, res) => {
     }
 };
 
-// get detailed movie information (OMDb + Box Office data)
+// Public catalog lookup by TMDB id. Does not call TMDB or scrapers.
 const getMovieDetails = async (req, res) => {
+    const tmdbID = Number(req.query.id);
+
+    if (!Number.isInteger(tmdbID) || tmdbID <= 0) {
+        return res.status(400).json({ error: 'id parameter is required' });
+    }
+
+    try {
+        const movie = await getSavedMovieByTmdbId(tmdbID);
+        if (!movie) {
+            return res.status(404).json({ error: 'Movie not found' });
+        }
+        res.json(movie);
+    } catch (error) {
+        res.status(500).json({ error: error.message || 'Failed to fetch movie details' });
+    }
+};
+
+// Admin-only live TMDB + scrape fetch used when adding or refreshing a title.
+const getAdminMovieDetails = async (req, res) => {
     const { id } = req.query;
 
     if (!id) {
@@ -227,6 +247,7 @@ const getMovieRunPhases = async (req, res) => {
 module.exports = {
     getMovieSearch,
     getMovieDetails,
+    getAdminMovieDetails,
     saveMovieDetails,
     deleteMovieFromDB,
     getSavedMovies,

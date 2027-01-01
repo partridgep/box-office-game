@@ -1,0 +1,261 @@
+.panel {
+  text-align: left;
+  color: #f5f0e8;
+  background: var(--color-cinema-900);
+  border: 1px solid color-mix(in srgb, var(--color-theater-gold) 24%, transparent);
+  box-shadow:
+    0 18px 40px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 color-mix(in srgb, var(--color-theater-gold) 18%, transparent);
+}
+
+.dropdown {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.45rem);
+  z-index: 60;
+  width: 16.5rem;
+  padding: 0.3rem 0.3rem 0.4rem;
+  border-radius: 0.8rem;
+  transform-origin: top right;
+  animation: account-menu-in 160ms var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)) both;
+}
+
+.sheetRoot {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  pointer-events: none;
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  border: 0;
+  padding: 0;
+  background: color-mix(in srgb, var(--color-cinema-950) 62%, transparent);
+  backdrop-filter: blur(8px);
+  animation: account-fade-in 180ms ease-out both;
+}
+
+.sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  pointer-events: auto;
+  padding: 0.35rem 0.7rem calc(var(--bottom-nav-height, 4.25rem) + 0.45rem);
+  border-radius: 1.15rem 1.15rem 0 0;
+  border-bottom: 0;
+  animation: account-sheet-in 220ms var(--ease-fluid, cubic-bezier(0.3, 0, 0, 1)) both;
+}
+
+.handle {
+  width: 2.25rem;
+  height: 0.28rem;
+  margin: 0.35rem auto 0.55rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-theater-gold) 42%, transparent);
+}
+
+.identity {
+  padding: 0.7rem 0.75rem 0.75rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-theater-gold) 16%, transparent);
+}
+
+.identityName {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #fafaf9;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.identityCode {
+  margin: 0.2rem 0 0;
+  font-family: "Ticketing", sans-serif;
+  font-size: 1.05rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-theater-gold);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding-top: 0.3rem;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  width: 100%;
+  min-height: 2.4rem;
+  padding: 0.45rem 0.75rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: #e7e5e4;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.sheet .item {
+  min-height: 2.75rem;
+  font-size: 0.9375rem;
+}
+
+.item svg {
+  flex-shrink: 0;
+  color: color-mix(in srgb, var(--color-theater-gold) 78%, #a8a29e);
+}
+
+.itemHint {
+  margin-left: 0.15rem;
+  opacity: 0.55;
+}
+
+.item:hover {
+  background: var(--color-cinema-800);
+  color: #fafaf9;
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--color-theater-gold);
+  outline-offset: 1px;
+}
+
+.rule {
+  height: 1px;
+  margin: 0.3rem 0.55rem;
+  background: color-mix(in srgb, var(--color-theater-gold) 16%, transparent);
+}
+
+.logoutItem {
+  color: #e7b4b8;
+}
+
+.logoutItem svg {
+  color: #e7b4b8;
+}
+
+.logoutItem:hover {
+  background: color-mix(in srgb, var(--color-cinema-700) 70%, transparent);
+  color: #ffd6d9;
+}
+
+.confirm {
+  padding: 0.85rem 0.75rem 0.55rem;
+}
+
+.confirmTitle {
+  margin: 0;
+  font-family: var(--font-marquee);
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-theater-gold);
+}
+
+.confirmCopy {
+  margin: 0.4rem 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: #d6d3d1;
+}
+
+.confirmActions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+
+.stayButton,
+.confirmLogout {
+  flex: 1;
+  min-height: 2.5rem;
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stayButton {
+  border: 1px solid color-mix(in srgb, var(--color-theater-gold) 35%, transparent);
+  background: transparent;
+  color: #f5f0e8;
+}
+
+.stayButton:hover {
+  border-color: var(--color-theater-gold);
+  color: var(--color-theater-gold);
+}
+
+.confirmLogout {
+  border: 0;
+  background: var(--color-cinema-600);
+  color: #fafaf9;
+}
+
+.confirmLogout:hover {
+  background: var(--color-cinema-500);
+}
+
+.stayButton:focus-visible,
+.confirmLogout:focus-visible {
+  outline: 2px solid var(--color-theater-gold);
+  outline-offset: 2px;
+}
+
+@keyframes account-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes account-sheet-in {
+  from {
+    transform: translateY(12px);
+    opacity: 0.6;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes account-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dropdown,
+  .sheet,
+  .backdrop {
+    animation: none;
+  }
+}

@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import CategoryReorderList from "../../components/CategoryReorderList/CategoryReorderList";
 import {
   createCategory,
   deleteCategory,
   getCategories,
+  reorderCategories,
   updateCategory,
 } from "../../services/categories.service";
 import { Category } from "../../types";
@@ -15,9 +17,11 @@ export default function CategoryList() {
   const [error, setError] = useState<string | null>(null);
   const [lobbyLabel, setLobbyLabel] = useState("");
   const [compLabel, setCompLabel] = useState("");
-  const [sortOrder, setSortOrder] = useState(0);
   const [displayInLobby, setDisplayInLobby] = useState(true);
   const [saving, setSaving] = useState(false);
+  const reorderInFlight = useRef(false);
+  const queuedOrder = useRef<string[] | null>(null);
+  const reorderSnapshot = useRef<Category[] | null>(null);
 
   async function load() {
     setLoading(true);
@@ -48,12 +52,10 @@ export default function CategoryList() {
       await createCategory({
         lobby_label: lobbyLabel.trim() || null,
         comp_label: compLabel.trim() || null,
-        sort_order: sortOrder,
         display_in_lobby: displayInLobby,
       });
       setLobbyLabel("");
       setCompLabel("");
-      setSortOrder(0);
       setDisplayInLobby(true);
       await load();
     } catch (err) {
@@ -61,6 +63,44 @@ export default function CategoryList() {
     } finally {
       setSaving(false);
     }
+  }
+
+  async function persistOrder(categoryIds: string[]) {
+    reorderInFlight.current = true;
+    setError(null);
+    try {
+      const saved = await reorderCategories(categoryIds);
+      if (!queuedOrder.current) setCategories(saved);
+    } catch (err) {
+      if (!queuedOrder.current && reorderSnapshot.current) {
+        setCategories(reorderSnapshot.current);
+      }
+      setError(err instanceof Error ? err.message : "Failed to reorder categories");
+    } finally {
+      const queued = queuedOrder.current;
+      queuedOrder.current = null;
+      if (queued) {
+        await persistOrder(queued);
+        return;
+      }
+      reorderInFlight.current = false;
+      reorderSnapshot.current = null;
+    }
+  }
+
+  async function handleReorder(next: Category[]) {
+    if (!reorderSnapshot.current) reorderSnapshot.current = categories;
+    const ordered = next.map((category, index) => ({
+      ...category,
+      sort_order: index,
+    }));
+    setCategories(ordered);
+    const categoryIds = next.map((category) => category.id);
+    if (reorderInFlight.current) {
+      queuedOrder.current = categoryIds;
+      return;
+    }
+    await persistOrder(categoryIds);
   }
 
   async function toggleActive(category: Category) {
@@ -99,7 +139,7 @@ export default function CategoryList() {
         <div>
           <h1 className="text-2xl font-bold text-white">Categories</h1>
           <p className="text-sm text-stone-400 mt-1">
-            Manage lobby sections and reusable comp labels.
+            Lobby sections follow this order.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -153,15 +193,6 @@ export default function CategoryList() {
             />
           </label>
         </div>
-        <label className="block space-y-1 text-sm max-w-40">
-          <span className="text-stone-400">Sort order</span>
-          <input
-            type="number"
-            value={sortOrder}
-            onChange={(e) => setSortOrder(Number(e.target.value))}
-            className="w-full rounded-xl bg-cinema-950 border border-cinema-800 px-3 py-2 text-stone-100 outline-none focus:border-cinema-500"
-          />
-        </label>
         <label className="inline-flex items-start gap-2 text-sm text-stone-300">
           <input
             type="checkbox"
@@ -194,12 +225,11 @@ export default function CategoryList() {
         ) : categories.length === 0 ? (
           <p className="text-stone-400 text-sm">No categories yet.</p>
         ) : (
-          <ul className="space-y-2">
-            {categories.map((category) => (
-              <li
-                key={category.id}
-                className="rounded-xl border border-cinema-800 bg-cinema-900/50 px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3 justify-between"
-              >
+          <CategoryReorderList
+            categories={categories}
+            onReorder={handleReorder}
+            renderItem={(category) => (
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                   <Link
                     to={`/admin/categories/${category.id}`}
@@ -208,7 +238,6 @@ export default function CategoryList() {
                     {category.lobby_label || category.comp_label || category.slug}
                   </Link>
                   <p className="text-xs text-stone-500 mt-0.5">
-                    slug: {category.slug} · order: {category.sort_order} ·{" "}
                     {category.membershipCount ?? 0} movies
                     {!category.is_active && " · inactive"}
                     {category.display_in_lobby === false && " · hidden from lobby"}
@@ -249,9 +278,9 @@ export default function CategoryList() {
                     Delete
                   </button>
                 </div>
-              </li>
-            ))}
-          </ul>
+              </div>
+            )}
+          />
         )}
       </section>
     </div>

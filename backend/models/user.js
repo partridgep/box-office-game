@@ -62,6 +62,14 @@ module.exports = (sequelize, DataTypes) => {
       allowNull: false,
       defaultValue: 0,
     },
+    role: {
+      type: DataTypes.STRING,
+      allowNull: false,
+      defaultValue: 'player',
+      validate: {
+        isIn: [['player', 'admin']],
+      },
+    },
   }, {
     sequelize,
     modelName: 'User',

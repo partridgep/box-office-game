@@ -8,7 +8,11 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 import { Loader2 } from "lucide-react";
-import { exitTheater } from "../../utils/viewTransitions";
+import { exitTheater, prefersReducedMotion } from "../../utils/viewTransitions";
+import {
+  LockCheckFlight,
+  visibleElementRect,
+} from "../../components/LockCheck/LockCheck";
 
 import { useMovieDetailsData } from "./useMovieDetailsData";
 import { usePageMode } from "../../hooks/usePageMode";
@@ -19,7 +23,11 @@ import {
   type PlaceCompMetric,
 } from "../../components/HistoricalComps/HistoricalComps";
 import PredictionControls, {
+  emptyPredictionDraft,
+  predictionDraftFromGuess,
   type GuestLockPhase,
+  type LoggedInLockPhase,
+  type PredictionDraft,
 } from "../../components/PredictionControls/PredictionControls";
 import LockedPredictionSummary from "../../components/LockedPredictionSummary/LockedPredictionSummary";
 import {
@@ -42,6 +50,7 @@ import PredictContextSheet, {
   type SheetHeightChange,
 } from "../../components/PredictContextSheet/PredictContextSheet";
 import { actualRtScore, hasAnyActuals } from "../../utils/guessComparison";
+import { canAccessAdmin } from "../../utils/adminAccess";
 import {
   EMPTY_HIDDEN,
   hiddenCompsUserKey,
@@ -54,6 +63,55 @@ import {
   useStarredCompsStore,
 } from "../../store/useStarredCompsStore";
 const POSTER_BACKDROP = "https://image.tmdb.org/t/p/w1280";
+/** Draw (340ms) plus a short hold so the check reads before the ledger. */
+const LOGGED_IN_SEAL_MS = 540;
+
+function visibleLockedHeading(): HTMLElement | null {
+  const heading = [...document.querySelectorAll("[data-locked-heading]")].find(
+    (node) => node instanceof HTMLElement && node.getClientRects().length,
+  );
+  return heading instanceof HTMLElement ? heading : null;
+}
+
+/** Keep the locked heading below the fixed rail so predictions stay on screen. */
+function scrollLockedSummaryIntoView(behavior: ScrollBehavior) {
+  const heading = visibleLockedHeading();
+  if (!heading) return;
+
+  const topRail = document.querySelector("[data-top-rail]");
+  const railBottom =
+    topRail instanceof HTMLElement ? topRail.getBoundingClientRect().bottom : 0;
+  const gap = 12;
+
+  let scroller: HTMLElement | Window = window;
+  for (
+    let parent = heading.parentElement;
+    parent;
+    parent = parent.parentElement
+  ) {
+    const overflowY = getComputedStyle(parent).overflowY;
+    if (
+      (overflowY === "auto" || overflowY === "scroll") &&
+      parent.scrollHeight > parent.clientHeight + 1
+    ) {
+      scroller = parent;
+      break;
+    }
+  }
+
+  const targetTop =
+    scroller === window
+      ? railBottom + gap
+      : (scroller as HTMLElement).getBoundingClientRect().top + gap;
+  const delta = heading.getBoundingClientRect().top - targetTop;
+  if (Math.abs(delta) < 2) return;
+
+  if (scroller === window) {
+    window.scrollBy({ top: delta, behavior });
+  } else {
+    (scroller as HTMLElement).scrollBy({ top: delta, behavior });
+  }
+}
 
 function PosterBackground({
   src,
@@ -127,14 +185,103 @@ export default function MovieDetails() {
   } = useMovieDetailsData();
 
   const [showingShareDialog, setShowingShareDialog] = useState(false);
-  /** Guest name → receipt → seal; keep predict shell mounted and delay pool reveal. */
+  /** Guest name → receipt; keep predict shell mounted and delay pool reveal. */
   const [guestLockPhase, setGuestLockPhase] = useState<GuestLockPhase>("idle");
+  const [loggedInLockPhase, setLoggedInLockPhase] =
+    useState<LoggedInLockPhase>("idle");
   const holdPredictForGuest = guestLockPhase !== "idle";
+  const holdPredictShell =
+    holdPredictForGuest || loggedInLockPhase !== "idle";
+  const guestLockPhaseRef = useRef(guestLockPhase);
+  guestLockPhaseRef.current = guestLockPhase;
+  const [lockedSummaryEnter, setLockedSummaryEnter] = useState(false);
+  const [lockSummaryEnter, setLockSummaryEnter] = useState(false);
+  const lockCheckFromRef = useRef<DOMRect | null>(null);
+  const didScrollLockedSummaryRef = useRef(false);
+  const [lockCheckFlight, setLockCheckFlight] = useState<{
+    from: DOMRect;
+    to: DOMRect;
+  } | null>(null);
   const [retroactiveMode, setRetroactiveMode] = useState(false);
+  /** Draft slider values shared by the mobile and desktop PredictionControls mounts. */
+  const [predictionDraft, setPredictionDraft] = useState<PredictionDraft>(() =>
+    movie?.id
+      ? predictionDraftFromGuess(loggedGuess)
+      : emptyPredictionDraft(),
+  );
+  const [draftMovieId, setDraftMovieId] = useState<string | null>(
+    movie?.id ?? null,
+  );
+
+  if (movie?.id && draftMovieId !== movie.id) {
+    setDraftMovieId(movie.id);
+    setPredictionDraft(predictionDraftFromGuess(loggedGuess));
+  }
+
+  const handlePredictionDraftChange = useCallback(
+    (update: Partial<PredictionDraft>) => {
+      setPredictionDraft((prev) => ({ ...prev, ...update }));
+    },
+    [],
+  );
 
   useEffect(() => {
     setGuestLockPhase("idle");
+    setLockedSummaryEnter(false);
+    setLoggedInLockPhase("idle");
+    setLockSummaryEnter(false);
+    setLockCheckFlight(null);
+    lockCheckFromRef.current = null;
+    didScrollLockedSummaryRef.current = false;
   }, [id]);
+
+  useEffect(() => {
+    if (loggedInLockPhase !== "sealed") return;
+    const visibleControls = [...document.querySelectorAll("[data-lock-check]")]
+      .map((node) => node.closest("[data-predict-controls]"))
+      .find((node) => node instanceof HTMLElement && node.getClientRects().length);
+    if (visibleControls instanceof HTMLElement) {
+      visibleControls.scrollIntoView({
+        behavior: prefersReducedMotion() ? "instant" : "smooth",
+        block: "nearest",
+      });
+    }
+    const delay = prefersReducedMotion() ? 0 : LOGGED_IN_SEAL_MS;
+    const timer = window.setTimeout(() => {
+      lockCheckFromRef.current = prefersReducedMotion()
+        ? null
+        : visibleElementRect("[data-lock-check]");
+      setLockSummaryEnter(true);
+      setLoggedInLockPhase("idle");
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [loggedInLockPhase]);
+
+  useLayoutEffect(() => {
+    if (!lockSummaryEnter && !lockedSummaryEnter) return;
+    if (didScrollLockedSummaryRef.current) return;
+    didScrollLockedSummaryRef.current = true;
+    // Logged-in: instant so the heading is settled before the check FLIP measures it.
+    const instant = lockSummaryEnter || prefersReducedMotion();
+    scrollLockedSummaryIntoView(instant ? "instant" : "smooth");
+  }, [lockSummaryEnter, lockedSummaryEnter]);
+
+  useLayoutEffect(() => {
+    if (!lockSummaryEnter || lockCheckFlight) return;
+    const from = lockCheckFromRef.current;
+    lockCheckFromRef.current = null;
+    if (!from || prefersReducedMotion()) return;
+    const to = visibleElementRect("[data-locked-heading-check]");
+    if (!to) return;
+    setLockCheckFlight({ from, to });
+  }, [lockSummaryEnter, lockCheckFlight]);
+
+  const handleGuestLockPhaseChange = useCallback((phase: GuestLockPhase) => {
+    if (phase === "idle" && guestLockPhaseRef.current === "receipt") {
+      setLockedSummaryEnter(true);
+    }
+    setGuestLockPhase(phase);
+  }, []);
   /** Linked brushing: Historical Comps row ↔ matching slider ticks. */
   const [highlightedCompId, setHighlightedCompId] = useState<string | null>(
     null,
@@ -355,9 +502,9 @@ export default function MovieDetails() {
       </div>
     );
   }
-  // Hold sealed until the guest lock stamp finishes (guess may already be saved).
+  // Hold sealed until the guest handoff finishes (guess may already be saved).
   const revealGuesses =
-    (Boolean(loggedGuess) || hasAnyActuals(movie)) && !holdPredictForGuest;
+    (Boolean(loggedGuess) || hasAnyActuals(movie)) && !holdPredictShell;
   const useTicketShell = mode !== "results";
 
   const releaseDate = movie.released
@@ -394,13 +541,15 @@ export default function MovieDetails() {
           </p>
           {id && (
             <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
-              <button
-                type="button"
-                onClick={() => navigate(`/admin/movie/${id}`)}
-                className="text-[10px] uppercase tracking-wider text-ticket-ink/45 hover:text-ticket-ink/80 transition-colors font-[Outfit,sans-serif]"
-              >
-                Admin View
-              </button>
+              {canAccessAdmin(user) ? (
+                <button
+                  type="button"
+                  onClick={() => navigate(`/admin/movie/${id}`)}
+                  className="text-[10px] uppercase tracking-wider text-ticket-ink/45 hover:text-ticket-ink/80 transition-colors font-[Outfit,sans-serif]"
+                >
+                  Admin View
+                </button>
+              ) : null}
               {canUseRetroactiveMode && (
                 <button
                   type="button"
@@ -430,7 +579,7 @@ export default function MovieDetails() {
         </div>
       )}
 
-      {(mode === "predict" || holdPredictForGuest) && movie.id && (
+      {(mode === "predict" || holdPredictShell) && movie.id && (
         <PredictionControls
           movieId={movie.id}
           availability={effectiveAvailability}
@@ -439,8 +588,12 @@ export default function MovieDetails() {
           highlightedCompMovieId={highlightedCompId}
           onDismissCompHighlight={clearCompHighlight}
           inviterName={inviterName}
+          draft={predictionDraft}
+          onDraftChange={handlePredictionDraftChange}
           guestLockPhase={guestLockPhase}
-          onGuestLockPhaseChange={setGuestLockPhase}
+          onGuestLockPhaseChange={handleGuestLockPhaseChange}
+          loggedInLockPhase={loggedInLockPhase}
+          onLoggedInLockPhaseChange={setLoggedInLockPhase}
           onGuessLocked={() => {
             void refreshGuesses();
           }}
@@ -450,17 +603,20 @@ export default function MovieDetails() {
         />
       )}
 
-      {mode === "waiting" && loggedGuess && !holdPredictForGuest && (
-        <LockedPredictionSummary
-          guess={loggedGuess}
-          friendGuess={
-            inviterGuess?.user_id !== loggedGuess.user_id
-              ? inviterGuess
-              : undefined
-          }
-          onShareClick={() => setShowingShareDialog(true)}
-        />
-      )}
+      {loggedGuess && !holdPredictShell && mode === "waiting" && (
+          <LockedPredictionSummary
+            guess={loggedGuess}
+            friendGuess={
+              inviterGuess?.user_id !== loggedGuess.user_id
+                ? inviterGuess
+                : undefined
+            }
+            onShareClick={() => setShowingShareDialog(true)}
+            enter={lockedSummaryEnter}
+            lockEnter={lockSummaryEnter}
+            hideCheck={Boolean(lockCheckFlight)}
+          />
+        )}
 
       {mode === "closed" && (
         <div className="min-h-50 flex flex-col items-center justify-center text-center gap-2 text-ticket-ink">
@@ -514,7 +670,7 @@ export default function MovieDetails() {
   // Guest seal must finish on the ticket before the results layout replaces it.
   // "released" = no guess, windows closed, actuals in: same reel minus the guess-scored sections.
   const showResults =
-    !holdPredictForGuest &&
+    !holdPredictShell &&
     ((mode === "results" && Boolean(loggedGuess)) || mode === "released");
   if (showResults) {
     const preferredFriendGuessId =
@@ -620,11 +776,25 @@ export default function MovieDetails() {
             />
           </section>
         </div>
+
+        {lockCheckFlight ? (
+          <LockCheckFlight
+            from={lockCheckFlight.from}
+            to={lockCheckFlight.to}
+            onDone={() => setLockCheckFlight(null)}
+          />
+        ) : null}
       </>
     );
   }
 
-  const mobilePredict = mode === "predict" || holdPredictForGuest;
+  const hideMobileChrome = holdPredictForGuest;
+  const sheetAway =
+    holdPredictForGuest || loggedInLockPhase === "sealed";
+  const mobilePredict = mode === "predict" || holdPredictShell;
+  const countdown = (
+    <CountdownStrip movie={movie} availability={predictionAvailability} />
+  );
 
   return (
     <>
@@ -650,11 +820,8 @@ export default function MovieDetails() {
         }
       >
         {renderTitleBlock()}
-        {/* Guest lock-in: ticket only — countdown / sealed pool compete with name+receipt. */}
-        {!holdPredictForGuest ? (
-          <CountdownStrip movie={movie} availability={predictionAvailability} />
-        ) : null}
-        {mobilePredict && !holdPredictForGuest ? (
+        {mobilePredict && !hideMobileChrome ? countdown : null}
+        {mobilePredict && !hideMobileChrome ? (
           <SocialProof
             movie={movie}
             allMovieGuesses={allMovieGuesses}
@@ -667,7 +834,8 @@ export default function MovieDetails() {
           enablePlaceFromComps: true,
           ticketClassName: "rounded-r",
         })}
-        {!mobilePredict ? (
+        {!mobilePredict && !hideMobileChrome ? countdown : null}
+        {!mobilePredict && !hideMobileChrome ? (
           <MovieContextPanel
             movie={movie}
             allMovieGuesses={allMovieGuesses}
@@ -686,7 +854,7 @@ export default function MovieDetails() {
           onHighlightComp={onHighlightComp}
           onHeightChange={onSheetHeightChange}
           onPlaceCompMetric={onPlaceCompMetric}
-          away={holdPredictForGuest}
+          away={sheetAway}
           metricAvailability={{
             domesticOpening: effectiveAvailability.domesticOpening,
             internationalOpening: effectiveAvailability.internationalOpening,
@@ -718,7 +886,7 @@ export default function MovieDetails() {
             revealGuesses={revealGuesses}
             compGroups={compGroups}
             onHighlightComp={
-              mode === "predict" || holdPredictForGuest
+              mode === "predict" || holdPredictShell
                 ? setHighlightedCompId
                 : undefined
             }
@@ -738,9 +906,18 @@ export default function MovieDetails() {
         </div>
       </div>
 
+      {lockCheckFlight ? (
+        <LockCheckFlight
+          from={lockCheckFlight.from}
+          to={lockCheckFlight.to}
+          onDone={() => setLockCheckFlight(null)}
+        />
+      ) : null}
+
       {showingShareDialog && loggedGuess && id && (
         <ShareLink
           shareLink={`${window.location.origin}/movie/${id}?fromGuess=${loggedGuess.id}`}
+          movieTitle={movie.title}
           onClose={() => setShowingShareDialog(false)}
         />
       )}

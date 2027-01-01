@@ -7,7 +7,7 @@ import { useBodyScrollLock } from "../../hooks/useBodyScrollLock";
 import styles from "./RecoverAccount.module.css";
 
 const fieldClass =
-  "w-full rounded-lg border border-stone-600/60 bg-cinema-950/60 px-3 py-2.5 text-sm text-stone-100 placeholder:text-stone-500 focus-visible:outline-2 focus-visible:outline-theater-gold";
+  "w-full rounded-lg border border-stone-600/60 bg-cinema-950/60 px-3 py-2.5 text-sm text-stone-100 focus-visible:outline-2 focus-visible:outline-theater-gold";
 const primaryButton =
   "inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-theater-gold px-4 py-2.5 text-sm font-semibold text-cinema-950 hover:bg-theater-gold/90 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theater-gold";
 
@@ -91,7 +91,7 @@ export default function RecoverAccount({
               Restore Access
             </h2>
             <p id={supportId} className="text-sm text-stone-400 mt-1">
-              Use the name and secret key from your first prediction.
+              Use the details from when you first signed up.
             </p>
           </div>
           <button
@@ -121,7 +121,7 @@ export default function RecoverAccount({
               htmlFor={nameId}
               className="block text-xs font-semibold uppercase tracking-[0.2em] text-stone-400 mb-2"
             >
-              Name
+              Name or User ID
             </label>
             <input
               id={nameId}
@@ -131,7 +131,6 @@ export default function RecoverAccount({
                 setName(e.target.value);
                 if (error) setError("");
               }}
-              placeholder="As on your ticket"
               required
               autoComplete="username"
               autoFocus
@@ -157,7 +156,6 @@ export default function RecoverAccount({
                   setAccessKey(e.target.value);
                   if (error) setError("");
                 }}
-                placeholder="Secret key"
                 required
                 autoComplete="current-password"
                 spellCheck={false}

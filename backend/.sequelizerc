@@ -1,8 +1,8 @@
 const path = require('path');
-require('dotenv').config({ path: './env' })
+require('dotenv').config({ path: path.resolve(__dirname, '.env') });
 
 module.exports = {
-    // config: path.resolve('config', 'database.js'),
-    // 'models-path': path.resolve('models'),
-    // 'migrations-path': path.resolve('migrations'),
+  config: path.resolve(__dirname, 'config', 'database.js'),
+  'models-path': path.resolve(__dirname, 'models'),
+  'migrations-path': path.resolve(__dirname, 'migrations'),
 };

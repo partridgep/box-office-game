@@ -6,6 +6,7 @@ import { connectUsers } from "../../services/users.service";
 import UserSignup from "../UserSignup/UserSignupPrompt";
 import UserConfirmation from "../UserSignup/UserConfirmation";
 import { ArrowLeft } from "lucide-react";
+import LockCheck from "../LockCheck/LockCheck";
 import { postGuess } from "../../services/guesses.service";
 import { getPredictionAvailability } from "../../utils/predictionWindows";
 import {
@@ -31,6 +32,44 @@ import type { Guess } from "../../types";
 /** Guest lock-in beats after Lock In (logged-out). */
 export type GuestLockPhase = "idle" | "name" | "receipt";
 
+/** Logged-in lock-in: hold the ticket, then stamp the CTA with a check. */
+export type LoggedInLockPhase = "idle" | "pending" | "sealed";
+
+/** Unsubmitted prediction values, shared across mobile/desktop mounts. */
+export type PredictionDraft = {
+  domesticOpening: number | null;
+  internationalOpening: number | null;
+  /** Opening floors for lifetime — updated only after the opening gesture ends. */
+  committedDomesticOpening: number | null;
+  committedInternationalOpening: number | null;
+  finalDomestic: number | null;
+  finalInternational: number | null;
+  rtScore: number | null;
+};
+
+export function emptyPredictionDraft(): PredictionDraft {
+  return {
+    domesticOpening: null,
+    internationalOpening: null,
+    committedDomesticOpening: null,
+    committedInternationalOpening: null,
+    finalDomestic: null,
+    finalInternational: null,
+    rtScore: null,
+  };
+}
+
+export function predictionDraftFromGuess(
+  guess: Guess | undefined,
+): PredictionDraft {
+  const next = valuesFromGuess(guess);
+  return {
+    ...next,
+    committedDomesticOpening: next.domesticOpening,
+    committedInternationalOpening: next.internationalOpening,
+  };
+}
+
 interface PredictionControlsProps {
   movieId: string;
   availability: ReturnType<typeof getPredictionAvailability>;
@@ -42,15 +81,22 @@ interface PredictionControlsProps {
   /** Clear pinned comps highlight (e.g. tick tap while brushing). */
   onDismissCompHighlight?: () => void;
   inviterName?: string;
+  /** Controlled draft (shared across mobile/desktop mounts). */
+  draft: PredictionDraft;
+  onDraftChange: (update: Partial<PredictionDraft>) => void;
   /** Controlled guest lock-in phase (shared across mobile/desktop mounts). */
   guestLockPhase: GuestLockPhase;
   /** Guest identity → receipt → seal; parent holds predict shell + quiets sheet. */
   onGuestLockPhaseChange: (phase: GuestLockPhase) => void;
+  /** Controlled logged-in lock-in phase (shared across mobile/desktop mounts). */
+  loggedInLockPhase?: LoggedInLockPhase;
+  /** Hold predict shell before the guess lands, then show the CTA check. */
+  onLoggedInLockPhaseChange?: (phase: LoggedInLockPhase) => void;
   /** After a successful post — e.g. refetch the movie pool so ranks include the new guess. */
   onGuessLocked?: () => void;
   /**
    * Parent assigns this ref; we fill it with a place handler so the mobile
-   * comps sheet can set one slider at a time without lifting all guess state.
+   * comps sheet can set one slider at a time.
    * Only one mounted instance should receive this (mobile) — desktop also mounts.
    */
   placeCompMetricRef?: MutableRefObject<PlaceCompMetric | null>;
@@ -184,55 +230,39 @@ export default function PredictionControls({
   onDismissCompHighlight,
   rottenTomatoesActual = null,
   inviterName,
+  draft,
+  onDraftChange,
   guestLockPhase,
   onGuestLockPhaseChange,
+  loggedInLockPhase = "idle",
+  onLoggedInLockPhaseChange,
   onGuessLocked,
   placeCompMetricRef,
 }: PredictionControlsProps) {
   const user = useUserStore((state) => state.user);
   const addGuess = useGuessStore((state) => state.addGuess);
-  const existingGuess = useGuessStore((state) => state.getGuessForMovie(movieId));
   const inviterId = useInviteStore((s) => s.inviterId);
   const clearInvite = useInviteStore((s) => s.clearInvite);
 
-  const initial = valuesFromGuess(existingGuess);
-
-  const [domesticOpening, setDomesticOpening] = useState<number | null>(
-    initial.domesticOpening,
-  );
-  const [internationalOpening, setInternationalOpening] = useState<number | null>(
-    initial.internationalOpening,
-  );
-  /** Opening floors for lifetime — updated only after the opening gesture ends. */
-  const [committedDomesticOpening, setCommittedDomesticOpening] = useState<
-    number | null
-  >(initial.domesticOpening);
-  const [committedInternationalOpening, setCommittedInternationalOpening] =
-    useState<number | null>(initial.internationalOpening);
-  const [finalDomestic, setFinalDomestic] = useState<number | null>(
-    initial.finalDomestic,
-  );
-  const [finalInternational, setFinalInternational] = useState<number | null>(
-    initial.finalInternational,
-  );
-  const [rtScore, setRtScore] = useState<number | null>(initial.rtScore);
+  const {
+    domesticOpening,
+    internationalOpening,
+    committedDomesticOpening,
+    committedInternationalOpening,
+    finalDomestic,
+    finalInternational,
+    rtScore,
+  } = draft;
 
   const [message, setMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const placeRegistry: PlaceFieldRegistry = useRef({});
+  const lockBusy = loggedInLockPhase !== "idle";
 
-  // Reset / hydrate from placed guess when the movie changes.
+  // Clear submit error when the movie changes. Draft itself is owned by the parent.
   const [loadedMovieId, setLoadedMovieId] = useState(movieId);
   if (loadedMovieId !== movieId) {
     setLoadedMovieId(movieId);
-    const next = valuesFromGuess(existingGuess);
-    setDomesticOpening(next.domesticOpening);
-    setInternationalOpening(next.internationalOpening);
-    setCommittedDomesticOpening(next.domesticOpening);
-    setCommittedInternationalOpening(next.internationalOpening);
-    setFinalDomestic(next.finalDomestic);
-    setFinalInternational(next.finalInternational);
-    setRtScore(next.rtScore);
     setMessage("");
   }
 
@@ -265,7 +295,7 @@ export default function PredictionControls({
               : availability.finalInternational;
 
     const place: PlaceCompMetric = (field, raw) => {
-      if (!Number.isFinite(raw) || !fieldOpen(field)) return;
+      if (lockBusy || !Number.isFinite(raw) || !fieldOpen(field)) return;
       placeRegistry.current[field]?.(raw);
       navigator.vibrate?.(10);
     };
@@ -274,7 +304,7 @@ export default function PredictionControls({
     return () => {
       placeCompMetricRef.current = null;
     };
-  }, [placeCompMetricRef, availability, placeRegistry]);
+  }, [placeCompMetricRef, availability, placeRegistry, lockBusy]);
 
   useEffect(() => {
     if (guestLockPhase !== "name") return;
@@ -316,7 +346,10 @@ export default function PredictionControls({
     return true;
   })();
 
-  const submitGuess = async (userId: string): Promise<boolean> => {
+  const submitGuess = async (
+    userId: string,
+    opts?: { loggedInSeal?: boolean },
+  ): Promise<boolean> => {
     setIsSubmitting(true);
     setMessage("");
     try {
@@ -335,6 +368,8 @@ export default function PredictionControls({
       const response = await postGuess(guessData);
 
       if (response.status === 201) {
+        // Seal the CTA before the store write so the ticket stays mounted.
+        if (opts?.loggedInSeal) onLoggedInLockPhaseChange?.("sealed");
         addGuess(response.data);
         onGuessLocked?.();
         return true;
@@ -358,7 +393,9 @@ export default function PredictionControls({
       return;
     }
 
-    await submitGuess(user.id);
+    onLoggedInLockPhaseChange?.("pending");
+    const ok = await submitGuess(user.id, { loggedInSeal: true });
+    if (!ok) onLoggedInLockPhaseChange?.("idle");
   };
 
   const handleGuestReceiptContinue = async () => {
@@ -454,12 +491,14 @@ export default function PredictionControls({
               id="domestic_opening"
               label="Domestic Opening"
               value={domesticOpening}
-              onChange={setDomesticOpening}
-              onCommit={setCommittedDomesticOpening}
+              onChange={(value) => onDraftChange({ domesticOpening: value })}
+              onCommit={(value) =>
+                onDraftChange({ committedDomesticOpening: value })
+              }
               fallbackMax={DOMESTIC_OPENING_FALLBACK}
               absoluteMax={ABSOLUTE_MAX_DOMESTIC_OPENING}
               scaleKey={movieId}
-              disabled={!availability.domesticOpening}
+              disabled={!availability.domesticOpening || lockBusy}
               compMarkers={compMarkersByField.domesticOpening}
               highlightedCompMovieId={highlightedCompMovieId}
               onDismissCompHighlight={onDismissCompHighlight}
@@ -473,12 +512,16 @@ export default function PredictionControls({
               id="international_opening"
               label="International Opening"
               value={internationalOpening}
-              onChange={setInternationalOpening}
-              onCommit={setCommittedInternationalOpening}
+              onChange={(value) =>
+                onDraftChange({ internationalOpening: value })
+              }
+              onCommit={(value) =>
+                onDraftChange({ committedInternationalOpening: value })
+              }
               fallbackMax={INTERNATIONAL_OPENING_FALLBACK}
               absoluteMax={ABSOLUTE_MAX_INTERNATIONAL_OPENING}
               scaleKey={movieId}
-              disabled={!availability.internationalOpening}
+              disabled={!availability.internationalOpening || lockBusy}
               compMarkers={compMarkersByField.internationalOpening}
               highlightedCompMovieId={highlightedCompMovieId}
               onDismissCompHighlight={onDismissCompHighlight}
@@ -501,9 +544,13 @@ export default function PredictionControls({
         finalInternational={finalInternational}
         domesticOpening={committedDomesticOpening}
         internationalOpening={committedInternationalOpening}
-        onFinalDomesticChange={setFinalDomestic}
-        onFinalInternationalChange={setFinalInternational}
-        disabled={!availability.finalDomestic}
+        onFinalDomesticChange={(value) =>
+          onDraftChange({ finalDomestic: value })
+        }
+        onFinalInternationalChange={(value) =>
+          onDraftChange({ finalInternational: value })
+        }
+        disabled={!availability.finalDomestic || lockBusy}
         variant="ticket"
         scaleKey={movieId}
         finalDomesticFallback={finalDomesticFallback}
@@ -528,8 +575,8 @@ export default function PredictionControls({
           <RTScoreSlider
             id="rotten_tomatoes"
             value={rtScore}
-            onChange={setRtScore}
-            disabled={!availability.rottenTomatoes}
+            onChange={(value) => onDraftChange({ rtScore: value })}
+            disabled={!availability.rottenTomatoes || lockBusy}
             variant="ticket"
             compMarkers={compMarkersByField.rottenTomatoesScore}
             highlightedCompMovieId={highlightedCompMovieId}
@@ -543,14 +590,28 @@ export default function PredictionControls({
       <div className="flex items-end justify-between gap-4 pt-2">
         <button
           type="submit"
-          disabled={!isFormValid || isSubmitting}
-          className={`flex-1 py-3 px-5 font-bold text-sm uppercase tracking-[0.15em] transition-opacity ${
-            isFormValid
-              ? "bg-ticket-ink text-ticket hover:opacity-90 active:opacity-80"
-              : "bg-ticket-ink/25 text-ticket-ink/50 cursor-not-allowed"
+          disabled={!isFormValid || isSubmitting || lockBusy}
+          aria-busy={isSubmitting || loggedInLockPhase === "pending" || undefined}
+          aria-label={
+            loggedInLockPhase === "sealed" ? "Prediction locked in" : undefined
+          }
+          className={`flex-1 inline-flex min-h-12 items-center justify-center py-3 px-5 font-bold text-sm uppercase tracking-[0.15em] transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ticket-ink ${
+            loggedInLockPhase === "sealed"
+              ? "bg-ticket-ink text-ticket"
+              : isFormValid
+                ? "bg-ticket-ink text-ticket hover:opacity-90 active:opacity-80"
+                : "bg-ticket-ink/25 text-ticket-ink/50 cursor-not-allowed"
           }`}
         >
-          {isSubmitting ? "Locking in..." : "Lock In Prediction"}
+          {loggedInLockPhase === "sealed" ? (
+            <span data-lock-check className="inline-flex text-ticket">
+              <LockCheck animate size={22} />
+            </span>
+          ) : isSubmitting || loggedInLockPhase === "pending" ? (
+            "Locking in..."
+          ) : (
+            "Lock In Prediction"
+          )}
         </button>
       </div>
 

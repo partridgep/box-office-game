@@ -11,7 +11,9 @@ import {
 import {
   getCategories,
   createCategory,
+  reorderCategories,
 } from "../../services/categories.service";
+import CategoryReorderList from "../../components/CategoryReorderList/CategoryReorderList";
 import {
   getSavedMovies,
   searchMovies,
@@ -293,6 +295,9 @@ export default function AdminHome() {
   const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
+  const categoryReorderInFlight = useRef(false);
+  const queuedCategoryOrder = useRef<string[] | null>(null);
+  const categoryReorderSnapshot = useRef<Category[] | null>(null);
   const [categoryFilter, setCategoryFilter] = useState("");
   const [showNewCategory, setShowNewCategory] = useState(false);
   const [newLobbyLabel, setNewLobbyLabel] = useState("");
@@ -358,19 +363,24 @@ export default function AdminHome() {
     return rows;
   }, [visibleDb, tmdbResults]);
 
+  const categoriesSorted = useMemo(
+    () =>
+      [...categories].sort(
+        (a, b) =>
+          (a.sort_order ?? 0) - (b.sort_order ?? 0) ||
+          categoryLabel(a).localeCompare(categoryLabel(b))
+      ),
+    [categories]
+  );
+
   const filteredCategories = useMemo(() => {
     const q = categoryFilter.trim().toLowerCase();
-    const list = [...categories].sort(
-      (a, b) =>
-        (a.sort_order ?? 0) - (b.sort_order ?? 0) ||
-        categoryLabel(a).localeCompare(categoryLabel(b))
-    );
-    if (!q) return list;
-    return list.filter((cat) => {
+    if (!q) return categoriesSorted;
+    return categoriesSorted.filter((cat) => {
       const label = categoryLabel(cat).toLowerCase();
       return label.includes(q) || cat.slug.toLowerCase().includes(q);
     });
-  }, [categories, categoryFilter]);
+  }, [categoriesSorted, categoryFilter]);
 
   useEffect(() => {
     searchRef.current?.focus();
@@ -595,6 +605,46 @@ export default function AdminHome() {
     } finally {
       setCreatingCategory(false);
     }
+  }
+
+  async function persistCategoryOrder(categoryIds: string[]) {
+    categoryReorderInFlight.current = true;
+    setCategoriesError(null);
+    try {
+      const saved = await reorderCategories(categoryIds);
+      if (!queuedCategoryOrder.current) setCategories(saved);
+    } catch (err) {
+      if (!queuedCategoryOrder.current && categoryReorderSnapshot.current) {
+        setCategories(categoryReorderSnapshot.current);
+      }
+      setCategoriesError(
+        err instanceof Error ? err.message : "Failed to reorder categories"
+      );
+    } finally {
+      const queued = queuedCategoryOrder.current;
+      queuedCategoryOrder.current = null;
+      if (queued) {
+        await persistCategoryOrder(queued);
+        return;
+      }
+      categoryReorderInFlight.current = false;
+      categoryReorderSnapshot.current = null;
+    }
+  }
+
+  async function handleReorderCategories(next: Category[]) {
+    if (!categoryReorderSnapshot.current) {
+      categoryReorderSnapshot.current = categoriesSorted;
+    }
+    setCategories(
+      next.map((category, index) => ({ ...category, sort_order: index }))
+    );
+    const categoryIds = next.map((category) => category.id);
+    if (categoryReorderInFlight.current) {
+      queuedCategoryOrder.current = categoryIds;
+      return;
+    }
+    await persistCategoryOrder(categoryIds);
   }
 
   function onSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -1093,24 +1143,28 @@ export default function AdminHome() {
           {filteredCategories.length === 0 && !categoriesError ? (
             <p className="text-xs text-stone-500">No categories yet.</p>
           ) : (
-            <nav aria-label="Categories">
-              <ul className="space-y-0.5 max-h-[50vh] overflow-y-auto">
-                {filteredCategories.map((category) => (
-                  <li key={category.id}>
-                    <Link
-                      to={`/admin/categories/${category.id}`}
-                      className="flex items-baseline justify-between gap-2 rounded-lg px-2.5 py-1.5 text-sm text-stone-200 hover:bg-cinema-900/80 hover:text-white"
-                    >
-                      <span className="truncate">{categoryLabel(category)}</span>
-                      <span className="shrink-0 text-xs text-stone-500">
-                        {category.membershipCount ?? 0}
-                        {!category.is_active ? " · off" : ""}
-                        {category.display_in_lobby === false ? " · hide" : ""}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+            <nav aria-label="Categories" className="max-h-[50vh] overflow-y-auto">
+              <CategoryReorderList
+                categories={
+                  categoryFilter.trim() ? filteredCategories : categoriesSorted
+                }
+                density="compact"
+                disabled={Boolean(categoryFilter.trim())}
+                onReorder={handleReorderCategories}
+                renderItem={(category) => (
+                  <Link
+                    to={`/admin/categories/${category.id}`}
+                    className="flex items-baseline justify-between gap-2 rounded-lg px-2 py-1.5 text-sm text-stone-200 hover:bg-cinema-900/80 hover:text-white"
+                  >
+                    <span className="truncate">{categoryLabel(category)}</span>
+                    <span className="shrink-0 text-xs text-stone-500">
+                      {category.membershipCount ?? 0}
+                      {!category.is_active ? " · off" : ""}
+                      {category.display_in_lobby === false ? " · hide" : ""}
+                    </span>
+                  </Link>
+                )}
+              />
             </nav>
           )}
 

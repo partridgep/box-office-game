@@ -4,6 +4,7 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const { overallScore } = require('./overallScoreService');
 const { computeRunPhase } = require('./runPhaseService');
+const { ensureConfiguredAdmin } = require('../utils/adminBootstrap');
 const JWT_SECRET = process.env.JWT_SECRET;
 
 const emptyRivalryRecord = () => ({ you: 0, them: 0, ties: 0 });
@@ -110,7 +111,6 @@ function sortFollowingByRivalry(rows) {
 }
 
 const createUser = async (req) => {
-  console.log("creating user", req.body)
   try {
     const { id, name, short_id, access_key } = req.body;
 
@@ -122,13 +122,13 @@ const createUser = async (req) => {
       name,
       name_normalized,
       short_id,
-      access_key_hash
+      access_key_hash,
+      role: 'player',
     });
+    await ensureConfiguredAdmin(newUser);
     console.log("new User")
     const token = jwt.sign({ id: newUser.id }, JWT_SECRET, { expiresIn: '7d' });
     const newUserPlain = newUser.get({ plain: true });
-
-    console.log("new user hashed: ", newUserPlain)
 
     return { newUser: newUserPlain, token };
   } catch (error) {
@@ -137,10 +137,17 @@ const createUser = async (req) => {
 };
 
 const recoverUser = async ({ name, access_key }) => {
-  // Same normalization as createUser (collapsed spaces), plus a no-space
+  const identifier = String(name ?? "").trim();
+  if (!identifier || !access_key) {
+    throw new Error("User not found");
+  }
+
+  // Same name normalization as createUser (collapsed spaces), plus a no-space
   // variant so older accounts recovered before that was consistent still match.
-  const name_normalized = name.trim().toLowerCase().replace(/\s+/g, " ");
+  // User ID is the unique short_id shown at signup and as a friend code.
+  const name_normalized = identifier.toLowerCase().replace(/\s+/g, " ");
   const name_compact = name_normalized.replace(/\s+/g, "");
+  const short_id = identifier.toUpperCase();
 
   const { Op } = require("sequelize");
   const users = await User.findAll({
@@ -150,6 +157,7 @@ const recoverUser = async ({ name, access_key }) => {
         ...(name_compact !== name_normalized
           ? [{ name_normalized: name_compact }]
           : []),
+        { short_id },
       ],
     },
   });
@@ -162,9 +170,9 @@ const recoverUser = async ({ name, access_key }) => {
   for (const user of users) {
     const isMatch = await bcrypt.compare(access_key, user.access_key_hash);
     if (isMatch) {
+      await ensureConfiguredAdmin(user);
       const token = jwt.sign({ id: user.id }, JWT_SECRET, { expiresIn: '7d' });
       const userPlain = user.get({ plain: true });
-      console.log({ user: userPlain, token })
       return { user: userPlain, token };
     }
   }

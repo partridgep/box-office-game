@@ -242,6 +242,11 @@ const getAllSavedMovies = async () => {
     return movies.map(movie => movie.get({ plain: true }));
 };
 
+const getSavedMovieByTmdbId = async (tmdbID) => {
+    const movie = await Movie.findOne({ where: { tmdbID } });
+    return movie ? movie.get({ plain: true }) : null;
+};
+
 const updateMovieDetails = async (tmdbID, updatedData) => {
     console.log("Looking for TMDB ID:", tmdbID);
     console.log("updated data", updatedData)
@@ -289,6 +294,7 @@ module.exports = {
     saveMovie,
     deleteMovie,
     getAllSavedMovies,
+    getSavedMovieByTmdbId,
     updateMovieDetails,
     updateAllMovies
 };

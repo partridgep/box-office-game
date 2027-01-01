@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type ReactNode,
 } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useMovieStore } from "../../../store/useMovieStore";
@@ -43,6 +44,8 @@ import {
   type TheaterLocationState,
 } from "../../../utils/viewTransitions";
 import { Check, Clock } from "lucide-react";
+import { canAccessAdmin } from "../../../utils/adminAccess";
+import LobbyCategoryShelves from "./LobbyCategoryShelves";
 import styles from "./CinemaLobby.module.css";
 
 const HERO_AUTOPLAY_MS = 6000;
@@ -594,10 +597,12 @@ function MovieShelf({
   id,
   title,
   movies,
+  headingActions,
 }: {
   id: string;
   title: string;
   movies: Array<LobbyMovie | MovieData>;
+  headingActions?: ReactNode;
 }) {
   const { trackRef, trackProps, magnet } = useMagneticPosterTrack(movies.length);
 
@@ -607,12 +612,15 @@ function MovieShelf({
 
   return (
     <section className="space-y-4" aria-labelledby={headingId}>
-      <h2
-        id={headingId}
-        className="text-left font-marquee text-2xl uppercase tracking-wide text-white sm:text-3xl"
-      >
-        {title}
-      </h2>
+      <div className="flex items-center justify-between gap-3">
+        <h2
+          id={headingId}
+          className="min-w-0 text-left font-marquee text-2xl uppercase tracking-wide text-white sm:text-3xl"
+        >
+          {title}
+        </h2>
+        {headingActions}
+      </div>
       <ul
         ref={trackRef}
         className={styles.shelfScroller}
@@ -1217,6 +1225,7 @@ export function CinemaLobby() {
   const guesses = useGuessStore((state) => state.guesses);
   const guessesLoaded = useGuessStore((s) => s.loaded);
   const sessionStatus = useUserStore((s) => s.sessionStatus);
+  const user = useUserStore((s) => s.user);
   const lobbySections = useLobbyStore((s) => s.sections);
   const sectionsLoaded = useLobbyStore((s) => s.loaded);
   const ensureSections = useLobbyStore((s) => s.ensureSections);
@@ -1379,14 +1388,19 @@ export function CinemaLobby() {
               movies={closingSoon}
             />
 
-            {openSectionMovies.map((section) => (
-              <MovieShelf
-                key={section.id}
-                id={section.id}
-                title={section.label}
-                movies={section.movies}
-              />
-            ))}
+            <LobbyCategoryShelves
+              sections={openSectionMovies}
+              enabled={canAccessAdmin(user)}
+              renderShelf={(section, headingActions) => (
+                <MovieShelf
+                  key={section.id}
+                  id={section.id}
+                  title={section.label}
+                  movies={section.movies}
+                  headingActions={headingActions}
+                />
+              )}
+            />
 
             <UpcomingGrid movies={movieList} />
           </>

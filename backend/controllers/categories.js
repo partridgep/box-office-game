@@ -6,6 +6,7 @@ const {
   createCategory,
   updateCategory,
   deleteCategory,
+  reorderCategories,
   setCategoryMovies,
   getLobbySections,
   getCompGroupsForMovie,
@@ -61,6 +62,20 @@ const removeCategory = async (req, res) => {
   } catch (error) {
     const status = error.message === 'Category not found' ? 404 : 500;
     res.status(status).json({ error: error.message || 'Failed to delete category' });
+  }
+};
+
+const putCategoryOrder = async (req, res) => {
+  try {
+    const categoryIds = Array.isArray(req.body)
+      ? req.body
+      : req.body?.categoryIds;
+    const categories = await reorderCategories(categoryIds);
+    res.status(200).json(categories);
+  } catch (error) {
+    res.status(400).json({
+      error: error.message || 'Failed to reorder categories',
+    });
   }
 };
 
@@ -175,6 +190,7 @@ module.exports = {
   postCategory,
   putCategory,
   removeCategory,
+  putCategoryOrder,
   putCategoryMovies,
   getLobby,
   getMovieCompGroups,

@@ -188,6 +188,8 @@ export default function PredictContextSheet({
 
   const chromeRef = useRef<HTMLDivElement>(null);
   const sheetSectionRef = useRef<HTMLElement>(null);
+  const panelCompsRef = useRef<HTMLDivElement>(null);
+  const panelDetailsRef = useRef<HTMLDivElement>(null);
   /** Mirrors dragHeight for pointer-up (state can lag the last move). */
   const dragHeightRef = useRef<number | null>(null);
   /**
@@ -286,6 +288,14 @@ export default function PredictContextSheet({
     if (!el) return;
     el.inert = away;
   }, [away]);
+
+  // Same React 18 gap: keep the inactive tab panel out of the tab order.
+  useLayoutEffect(() => {
+    const comps = panelCompsRef.current;
+    const details = panelDetailsRef.current;
+    if (comps) comps.inert = tab !== "comps";
+    if (details) details.inert = tab !== "details";
+  }, [tab]);
 
   const promoteFromPeek = useCallback(() => {
     if (away) return;
@@ -589,16 +599,16 @@ export default function PredictContextSheet({
           aria-hidden={!expanded}
         >
           <div
+            ref={panelCompsRef}
             role="tabpanel"
             id={panelCompsId}
             aria-labelledby={tabCompsId}
             aria-hidden={tab !== "comps"}
-            inert={tab !== "comps" ? true : undefined}
             onPointerDown={onPanelPointerDown}
             onPointerMove={onPanelPointerMove}
             onPointerUp={endDrag}
             onPointerCancel={endDrag}
-            className={`absolute inset-0 overflow-y-auto overscroll-contain px-3 pb-3 ${
+            className={`absolute inset-0 overflow-y-auto overscroll-contain px-3 py-3 ${
               dragHeight != null ? "touch-none" : ""
             } ${tab === "comps" ? "" : "invisible pointer-events-none"}`}
           >
@@ -618,16 +628,16 @@ export default function PredictContextSheet({
             ) : null}
           </div>
           <div
+            ref={panelDetailsRef}
             role="tabpanel"
             id={panelDetailsId}
             aria-labelledby={tabDetailsId}
             aria-hidden={tab !== "details"}
-            inert={tab !== "details" ? true : undefined}
             onPointerDown={onPanelPointerDown}
             onPointerMove={onPanelPointerMove}
             onPointerUp={endDrag}
             onPointerCancel={endDrag}
-            className={`absolute inset-0 overflow-y-auto overscroll-contain px-3 pb-3 ${
+            className={`absolute inset-0 overflow-y-auto overscroll-contain px-3 py-3 ${
               dragHeight != null ? "touch-none" : ""
             } ${tab === "details" ? "" : "invisible pointer-events-none"}`}
           >

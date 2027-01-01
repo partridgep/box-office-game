@@ -15,15 +15,18 @@ interface LobbyStore {
 }
 
 let inflight: Promise<LobbySection[]> | null = null;
+let sectionsGeneration = 0;
 
 function fetchAndStore(
   set: (partial: Partial<LobbyStore>) => void,
   get: () => LobbyStore
 ): Promise<LobbySection[]> {
   if (inflight) return inflight;
+  const gen = sectionsGeneration;
   inflight = (async () => {
     try {
       const next = await getLobbySections();
+      if (gen !== sectionsGeneration) return get().sections;
       set({ sections: next, loaded: true });
       return next;
     } catch (error) {
@@ -40,7 +43,10 @@ export const useLobbyStore = create<LobbyStore>((set, get) => ({
   sections: [],
   loaded: false,
 
-  setSections: (sections) => set({ sections, loaded: true }),
+  setSections: (sections) => {
+    sectionsGeneration += 1;
+    set({ sections, loaded: true });
+  },
 
   ensureSections: async () => {
     const { sections, loaded } = get();

@@ -1,10 +1,18 @@
+import { useEffect, useRef } from "react";
 import { Guess } from "../../types";
 import { formatMillions } from "../../utils/formatMoney";
+import LockCheck from "../LockCheck/LockCheck";
 
 interface LockedPredictionSummaryProps {
   guess: Guess;
   friendGuess?: Guess;
   onShareClick: () => void;
+  /** Settle-in after the admission receipt tear. */
+  enter?: boolean;
+  /** Fade-in after the logged-in check beat (no translate — the check is traveling). */
+  lockEnter?: boolean;
+  /** Hide the heading check while the CTA check is in flight. */
+  hideCheck?: boolean;
 }
 
 function PredictionRows({ guess, label }: { guess: Guess; label?: string }) {
@@ -90,15 +98,45 @@ export default function LockedPredictionSummary({
   guess,
   friendGuess,
   onShareClick,
+  enter = false,
+  lockEnter = false,
+  hideCheck = false,
 }: LockedPredictionSummaryProps) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const showFriend =
     friendGuess && friendGuess.user_id !== guess.user_id;
 
+  useEffect(() => {
+    if (!enter && !lockEnter) return;
+    const heading = headingRef.current;
+    if (!heading) return;
+    if (heading.getClientRects().length === 0) return;
+    heading.focus({ preventScroll: true });
+  }, [enter, lockEnter]);
+
   return (
-    <div className="space-y-6 text-ticket-ink">
+    <div
+      className={`space-y-6 text-ticket-ink ${
+        enter ? "guest-step-enter" : lockEnter ? "lock-summary-enter" : ""
+      }`}
+    >
       <div>
-        <h2 className="text-2xl font-bold uppercase tracking-wide mb-1">
-          Prediction Locked In
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          data-locked-heading
+          className="mb-1 grid grid-cols-[1fr_auto_1fr] items-center text-2xl font-bold uppercase tracking-wide outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ticket-ink"
+        >
+          <span
+            data-locked-heading-check
+            className={`inline-flex justify-self-end pr-2 text-ticket-ink ${
+              hideCheck ? "opacity-0" : ""
+            }`}
+          >
+            <LockCheck animate={enter && !hideCheck} size={22} />
+          </span>
+          <span>Prediction Locked In</span>
+          <span aria-hidden />
         </h2>
         <p className="text-xs text-ticket-ink/65 font-[Outfit,sans-serif]">
           Come back after release to see how you did.

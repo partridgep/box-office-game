@@ -6,6 +6,7 @@ import {
   LobbySection,
   MovieCategoryLink,
 } from "../types";
+import { apiClient } from "./apiClient";
 
 export const getCategories = async (): Promise<Category[]> => {
   const response = await fetch("/api/categories");
@@ -27,16 +28,10 @@ export const createCategory = async (data: {
   is_active?: boolean;
   display_in_lobby?: boolean;
 }): Promise<Category> => {
-  const response = await fetch("/api/categories", {
+  return apiClient<Category>("/api/categories", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
+    body: data,
   });
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to create category");
-  }
-  return response.json();
 };
 
 export const updateCategory = async (
@@ -50,39 +45,33 @@ export const updateCategory = async (
     display_in_lobby: boolean;
   }>
 ): Promise<Category> => {
-  const response = await fetch(`/api/categories/${id}`, {
+  return apiClient<Category>(`/api/categories/${id}`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
+    body: data,
   });
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to update category");
-  }
-  return response.json();
 };
 
 export const deleteCategory = async (id: string): Promise<void> => {
-  const response = await fetch(`/api/categories/${id}`, {
-    method: "DELETE",
+  await apiClient(`/api/categories/${id}`, { method: "DELETE" });
+};
+
+export const reorderCategories = async (
+  categoryIds: string[]
+): Promise<Category[]> => {
+  return apiClient<Category[]>("/api/categories/reorder", {
+    method: "PUT",
+    body: { categoryIds },
   });
-  if (!response.ok) throw new Error("Failed to delete category");
 };
 
 export const setCategoryMovies = async (
   id: string,
   movieIds: string[]
 ): Promise<Category> => {
-  const response = await fetch(`/api/categories/${id}/movies`, {
+  return apiClient<Category>(`/api/categories/${id}/movies`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ movieIds }),
+    body: { movieIds },
   });
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to update category movies");
-  }
-  return response.json();
 };
 
 export const getLobbySections = async (): Promise<LobbySection[]> => {
@@ -105,16 +94,10 @@ export const replaceCompGroups = async (
   movieId: string,
   groups: CompGroupInput[]
 ): Promise<CompGroup[]> => {
-  const response = await fetch(`/api/movies/${movieId}/comp-groups`, {
+  return apiClient<CompGroup[]>(`/api/movies/${movieId}/comp-groups`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(groups),
+    body: groups,
   });
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to update comp groups");
-  }
-  return response.json();
 };
 
 export const getMovieCategoryMemberships = async (
@@ -129,16 +112,10 @@ export const setMovieCategoryMemberships = async (
   movieId: string,
   categoryIds: string[]
 ): Promise<MovieCategoryLink[]> => {
-  const response = await fetch(`/api/movies/${movieId}/categories`, {
+  return apiClient<MovieCategoryLink[]>(`/api/movies/${movieId}/categories`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ categoryIds }),
+    body: { categoryIds },
   });
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to update category memberships");
-  }
-  return response.json();
 };
 
 export const getBorrowedCategories = async (
@@ -155,17 +132,11 @@ export const setBorrowedCategories = async (
   movieId: string,
   categoryIds: string[]
 ): Promise<BorrowedCategoryLink[]> => {
-  const response = await fetch(
+  return apiClient<BorrowedCategoryLink[]>(
     `/api/movies/${movieId}/borrowed-categories`,
     {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ categoryIds }),
+      body: { categoryIds },
     }
   );
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to update borrowed categories");
-  }
-  return response.json();
 };

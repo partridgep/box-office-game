@@ -1,5 +1,6 @@
-require('dotenv').config();
+require('dotenv').config({ path: require('path').resolve(__dirname, '.env') });
 
-console.log('Supabase URL:', process.env.SUPABASE_URL);
-console.log('Supabase Key:', process.env.SUPABASE_KEY);
-console.log('Database URL:', process.env.SUPABASE_DATABASE_URL);
+console.log('SUPABASE_URL set:', Boolean(process.env.SUPABASE_URL));
+console.log('SUPABASE_DATABASE_URL set:', Boolean(process.env.SUPABASE_DATABASE_URL));
+console.log('TMDB_API_KEY set:', Boolean(process.env.TMDB_API_KEY));
+console.log('JWT_SECRET set:', Boolean(process.env.JWT_SECRET));

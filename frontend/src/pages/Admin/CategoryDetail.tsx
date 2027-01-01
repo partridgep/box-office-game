@@ -7,7 +7,7 @@ import {
   updateCategory,
 } from "../../services/categories.service";
 import {
-  getMovieDetails,
+  getAdminMovieDetails,
   getSavedMovies,
   saveMovieDetails,
 } from "../../services/movies.service";
@@ -100,7 +100,7 @@ export default function CategoryDetail() {
         allMovies.find((m) => String(m.tmdbID) === String(tmdbID)) || null;
 
       if (!saved) {
-        const details = await getMovieDetails(tmdbID);
+        const details = await getAdminMovieDetails(tmdbID);
         const result = await saveMovieDetails(details);
         const savedMovie: SavedMovie = result?.movie;
         if (!savedMovie?.id) {
@@ -244,15 +244,19 @@ export default function CategoryDetail() {
                 className="w-full rounded-xl bg-cinema-950 border border-cinema-800 px-3 py-2 text-stone-100 outline-none focus:border-cinema-500"
               />
             </label>
-            <label className="space-y-1 text-sm">
-              <span className="text-stone-400">Sort order</span>
-              <input
-                type="number"
-                value={sortOrder}
-                onChange={(e) => setSortOrder(Number(e.target.value))}
-                className="w-full rounded-xl bg-cinema-950 border border-cinema-800 px-3 py-2 text-stone-100 outline-none focus:border-cinema-500"
-              />
-            </label>
+            <p className="space-y-1 text-sm">
+              <span className="text-stone-400">Lobby order</span>
+              <span className="block text-stone-200">
+                Position {sortOrder + 1}
+                {" · "}
+                <Link
+                  to="/admin/categories"
+                  className="text-cinema-400 hover:text-cinema-300"
+                >
+                  Reorder
+                </Link>
+              </span>
+            </p>
             <label className="space-y-1 text-sm">
               <span className="text-stone-400">Lobby label</span>
               <input

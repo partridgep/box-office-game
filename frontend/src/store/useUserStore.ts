@@ -2,11 +2,12 @@ import { create } from "zustand";
 import { v4 as uuidv4 } from "uuid";
 import { decryptText, loadEncrypted } from "../utils/crypto/cryptoStorage";
 import { persistUser } from "../utils/userPersistence";
-import { saveUser } from "../services/users.service";
+import { getCurrentUser, saveUser } from "../services/users.service";
 import {
   configureAuthSession,
   ensureFreshToken,
 } from "../services/authSession";
+import type { UserRole } from "../utils/adminAccess";
 import { useFriendsStore } from "./useFriendsStore";
 import { useGuessStore } from "./useGuessStore";
 
@@ -18,6 +19,7 @@ interface User {
   short_id: string;
   name: string;
   access_key?: string;
+  role?: UserRole;
 }
 
 /** booting: restoring local user / refreshing JWT. ready: safe to show as logged in. anonymous: logged out. */
@@ -100,10 +102,17 @@ export const useUserStore = create<UserStore>((set, get) => ({
     const newUser: User = { id, short_id, name, access_key };
 
     try {
-      await saveUser(newUser);
-      await persistUser(newUser);
+      const saved = await saveUser(newUser);
+      const sessionUser: User = {
+        ...newUser,
+        id: String(saved.user.id || newUser.id),
+        short_id: saved.user.short_id || newUser.short_id,
+        name: saved.user.name || newUser.name,
+        role: saved.user.role === "admin" ? "admin" : "player",
+      };
+      await persistUser(sessionUser);
       set({
-        user: newUser,
+        user: sessionUser,
         sessionStatus: "ready",
         sessionMessage: null,
         restoreAccessOpen: false,
@@ -154,8 +163,18 @@ export const useUserStore = create<UserStore>((set, get) => ({
         name: parsed.name,
         access_key: parsed.access_key,
       });
+      const me = await getCurrentUser();
+      const sessionUser: User = {
+        ...parsed,
+        id: String(me.id),
+        name: me.name,
+        short_id: me.short_id,
+        role: me.role === "admin" ? "admin" : "player",
+        access_key: parsed.access_key,
+      };
+      await persistUser(sessionUser);
       set({
-        user: parsed,
+        user: sessionUser,
         sessionStatus: "ready",
         sessionMessage: null,
         restoreAccessOpen: false,

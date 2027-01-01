@@ -13,6 +13,9 @@ const {
   resolveFriendBoardAccess,
 } = require('../services/userService');
 const { fetchGuessesForUser } = require('../services/guessService');
+const { User } = require('../models');
+const { toPublicUser } = require('../utils/publicUser');
+const { ensureConfiguredAdmin } = require('../utils/adminBootstrap');
 
 const getUserByCode = async (req, res) => {
   try {
@@ -87,11 +90,7 @@ const saveUser = async (req, res) => {
         res.status(201).json({
           status: 201,
           message: "User created successfully!",
-          user: {
-            id: savedUserResponse.id,
-            name: savedUserResponse.name,
-            short_id: savedUserResponse.short_id,
-          },
+          user: toPublicUser(savedUserResponse.newUser),
           token: savedUserResponse.token
         });
     } catch (error) {
@@ -109,15 +108,24 @@ const recoverAccount = async (req, res) => {
 
     res.json({
       message: "Account recovered",
-      user: {
-        id: user.id,
-        name: user.name,
-        short_id: user.short_id
-      },
+      user: toPublicUser(user),
       token
     });
   } catch (err) {
     res.status(401).json({ error: err.message });
+  }
+};
+
+const getMe = async (req, res) => {
+  try {
+    const user = await User.findByPk(req.user.id);
+    if (!user) {
+      return res.status(401).json({ error: "Invalid token" });
+    }
+    await ensureConfiguredAdmin(user);
+    res.json({ user: toPublicUser(user) });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to load account" });
   }
 };
 
@@ -209,6 +217,7 @@ const postConnectUsers = async (req, res) => {
 module.exports = {
   saveUser,
   recoverAccount,
+  getMe,
   getUserProfile,
   postFollowUser,
   deleteUnfollowUser,
